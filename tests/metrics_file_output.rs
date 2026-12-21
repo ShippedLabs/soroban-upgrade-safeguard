@@ -66,3 +66,50 @@ fn metrics_file_is_written_as_openmetrics_on_a_passing_run() {
 
     let _ = std::fs::remove_file(&metrics_path);
 }
+
+#[test]
+fn metrics_file_counts_every_pair_of_a_batch_run() {
+    let root = std::env::temp_dir().join(format!(
+        "soroban-upgrade-safeguard-batch-metrics-{}",
+        std::process::id()
+    ));
+    let old_dir = root.join("old");
+    let new_dir = root.join("new");
+    for dir in [&old_dir, &new_dir] {
+        std::fs::create_dir_all(dir).expect("failed to create temp dir");
+        for name in ["a.wasm", "b.wasm"] {
+            std::fs::copy(wasm("v1.wasm"), dir.join(name)).expect("failed to copy fixture");
+        }
+    }
+    let metrics_path = root.join("batch.prom");
+
+    let output = bin()
+        .arg("--old-dir")
+        .arg(&old_dir)
+        .arg("--new-dir")
+        .arg(&new_dir)
+        .arg("--metrics-file")
+        .arg(&metrics_path)
+        .output()
+        .expect("failed to run binary");
+
+    let contents = std::fs::read_to_string(&metrics_path).expect("failed to read metrics file");
+    let _ = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    for expected in [
+        "soroban_safeguard_pairs_total 2",
+        "soroban_safeguard_pairs_success_total 2",
+        "soroban_safeguard_pairs_error_total 0",
+    ] {
+        assert!(
+            contents.contains(expected),
+            "missing '{expected}':\n{contents}"
+        );
+    }
+}

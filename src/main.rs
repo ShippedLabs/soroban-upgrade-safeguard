@@ -3508,7 +3508,7 @@ fn main() -> Result<()> {
     if is_batch {
         // Batch mode resolves its suppression config per pair; the eager load
         // above still runs so an unreadable --config fails before any analysis.
-        let result = run_batch(&args, &outputs, &progress);
+        let result = run_batch(&args, &outputs, &progress, &metrics);
         metrics.duration_total_seconds.record(run_start.elapsed());
         if let Some(ref path) = args.metrics_file {
             if let Err(e) = soroban_upgrade_safeguard::metrics::write_metrics_file(&metrics, path) {
@@ -3609,7 +3609,12 @@ fn build_batch(args: &Args) -> Result<BuiltBatch> {
 /// Run a batch comparison. Returns `Ok(true)` when every pair is safe, and
 /// `Ok(false)` for an unsafe verdict, which the caller turns into exit code 1
 /// *after* it has written `--metrics-file`; exiting here would skip that write.
-fn run_batch(args: &Args, outputs: &[OutputSpec], progress: &dyn Fn(String)) -> Result<bool> {
+fn run_batch(
+    args: &Args,
+    outputs: &[OutputSpec],
+    progress: &dyn Fn(String),
+    metrics: &soroban_upgrade_safeguard::metrics::MetricsRegistry,
+) -> Result<bool> {
     if args.watch && args.policy_bundle.is_some() {
         anyhow::bail!("--policy-bundle cannot be combined with --watch in batch mode");
     }
@@ -3771,6 +3776,7 @@ fn run_batch(args: &Args, outputs: &[OutputSpec], progress: &dyn Fn(String)) -> 
         ));
 
         let gap_result = gap_to_result(&gap, args);
+        record_batch_verdict(metrics, &gap_result);
         render_gap_outputs(
             &gap_result,
             gap_result.name(),
@@ -3832,6 +3838,7 @@ fn run_batch(args: &Args, outputs: &[OutputSpec], progress: &dyn Fn(String)) -> 
             &mut config_cache,
             progress,
         );
+        record_batch_verdict(metrics, &result);
 
         render_pair_outputs(&result, pair, args, outputs, width, progress)?;
 
@@ -4061,6 +4068,21 @@ impl BatchResult {
             }
         }
     }
+}
+
+/// Count one batch result in the `--metrics-file` pair counters, using the same
+/// verdict the batch summary reports for it.
+fn record_batch_verdict(
+    metrics: &soroban_upgrade_safeguard::metrics::MetricsRegistry,
+    result: &BatchResult,
+) {
+    use soroban_upgrade_safeguard::metrics::VerdictLabel;
+
+    metrics.record_verdict(match result.verdict() {
+        BatchVerdict::Safe | BatchVerdict::Incomplete => VerdictLabel::Safe,
+        BatchVerdict::Unsafe => VerdictLabel::Unsafe,
+        BatchVerdict::Errored => VerdictLabel::Error,
+    });
 }
 
 /// Run one batch pair end to end, isolating every failure into a
