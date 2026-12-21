@@ -3415,6 +3415,11 @@ fn main() -> Result<()> {
     if args.interface_lockfile.is_some() && (args.empirical || args.empirical_file.is_some()) {
         anyhow::bail!("Cannot use empirical validation with --interface-lockfile");
     }
+    if args.interface_lockfile.is_some() && args.impact_graph {
+        anyhow::bail!(
+            "Cannot use --impact-graph with --interface-lockfile; compare two WASM files to get the graph"
+        );
+    }
 
     // --exclude narrows a directory sweep. Outside directory mode there is no
     // sweep to narrow, and silently ignoring the flag would leave a user
