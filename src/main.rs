@@ -5667,7 +5667,7 @@ fn watch_shutdown_requested() -> bool {
 #[cfg(feature = "watch")]
 fn run_watch_mode(
     watch_paths: &[PathBuf],
-    _args: &Args,
+    args: &Args,
     _outputs: &[OutputSpec],
     _suppressions: &SuppressionConfig,
     debounce_ms: u64,
