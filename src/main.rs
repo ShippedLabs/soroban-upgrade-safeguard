@@ -1686,7 +1686,7 @@ fn write_categories_output(path: Option<&Path>, content: &str) -> Result<()> {
                 .with_context(|| format!("Failed to write output file '{}'.", path.display()))
         }
         None => {
-            print!("{content}");
+            println!("{}", content.trim_end_matches('\n'));
             Ok(())
         }
     }
