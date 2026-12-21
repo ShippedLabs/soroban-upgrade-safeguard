@@ -1437,7 +1437,13 @@ struct CategoriesArgs {
     category: Option<String>,
 
     /// List only categories with this exact default severity.
-    #[arg(long, value_enum, ignore_case = true, value_name = "SEVERITY")]
+    #[arg(
+        long,
+        value_enum,
+        ignore_case = true,
+        value_name = "SEVERITY",
+        conflicts_with = "category"
+    )]
     severity: Option<MinimumSeverity>,
 
     /// Do not color output.
