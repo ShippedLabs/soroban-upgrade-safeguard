@@ -390,6 +390,7 @@ pub fn run_streaming<R: Read, W: Write>(
             let job_msg = StreamJobMessage {
                 job,
                 slot_index: Some(slot_index),
+                cancel: false,
             };
             jobs_sent += 1;
             if job_tx.send(job_msg).is_err() {
@@ -399,6 +400,7 @@ pub fn run_streaming<R: Read, W: Write>(
             let job_msg = StreamJobMessage {
                 job,
                 slot_index: None,
+                cancel: false,
             };
             jobs_sent += 1;
             if job_tx.send(job_msg).is_err() {
@@ -460,6 +462,9 @@ struct StreamJobMessage {
     /// When `Some`, the result must be placed at this index in the ordered
     /// output buffer.
     slot_index: Option<usize>,
+    /// Set only on the internal shutdown sentinel. A job read from stdin is
+    /// never a cancel, whatever its id is (an empty `"id"` is a real job).
+    cancel: bool,
 }
 
 impl StreamJobMessage {
@@ -474,11 +479,12 @@ impl StreamJobMessage {
                 overrides: JobOverrides::default(),
             },
             slot_index: None,
+            cancel: true,
         }
     }
 
     fn is_cancel(&self) -> bool {
-        self.job.id.is_empty() && self.slot_index.is_none()
+        self.cancel
     }
 }
 
@@ -971,5 +977,17 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("Unsupported schema_version"));
+    }
+
+    #[test]
+    fn empty_id_job_is_not_the_shutdown_signal() {
+        // Only the internal sentinel is a cancel; a job from stdin with an
+        // empty id and no slot index must still be processed.
+        assert!(StreamJobMessage::cancel().is_cancel());
+
+        let mut msg = StreamJobMessage::cancel();
+        msg.cancel = false;
+        assert!(msg.job.id.is_empty() && msg.slot_index.is_none());
+        assert!(!msg.is_cancel());
     }
 }

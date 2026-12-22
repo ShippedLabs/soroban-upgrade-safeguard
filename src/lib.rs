@@ -444,7 +444,8 @@ pub fn compare_wasm_bytes_with_options(
         &old_spec,
         &new_spec,
         options.contract,
-    );
+    )
+    .with_interface_hashes(old_spec.interface_hash(), new_spec.interface_hash());
     safety_report.scope.exported_interface = true;
     safety_report.scope.env_metadata = old_meta.env_meta.is_some() || new_meta.env_meta.is_some();
     safety_report.old_spec_summary = Some(old_spec.summary());

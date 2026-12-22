@@ -5299,6 +5299,16 @@ fn run_single(
                 "📜 Lineage store updated and saved to {}",
                 path.display()
             ));
+        } else if let (Some(store), Some(_), Some(path)) =
+            (&store_opt, &args.retire_version, &args.lineage_store)
+        {
+            // --retire-version without --record-version still has to persist,
+            // otherwise the store on disk keeps the version as live.
+            store.save_to_path(path)?;
+            progress(format!(
+                "📜 Lineage store updated and saved to {}",
+                path.display()
+            ));
         }
 
         let render_start = std::time::Instant::now();
