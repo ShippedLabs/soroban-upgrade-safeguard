@@ -277,8 +277,10 @@ enum OutputFormat {
     /// A single machine-readable JSON document for CI and dashboards.
     Json,
     /// Markdown document suitable for PR descriptions and comments.
+    #[value(alias = "md")]
     Markdown,
     /// GitHub Actions workflow annotations.
+    #[value(alias = "gha")]
     GithubActions,
 }
 
@@ -463,10 +465,12 @@ enum RenderFormat {
     #[default]
     Text,
     /// Markdown document suitable for PR descriptions and comments.
+    #[value(alias = "md")]
     Markdown,
     /// GitHub Actions workflow annotations (`::error::`, `::warning::`,
     /// `::notice::`). Reuses the same renderer as `--format github-actions`
     /// on the main comparison command.
+    #[value(alias = "gha")]
     GithubActions,
 }
 
