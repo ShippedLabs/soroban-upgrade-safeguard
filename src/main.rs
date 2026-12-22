@@ -2396,6 +2396,14 @@ fn run_print_schema(args: &PrintSchemaArgs) -> Result<()> {
         args.format
     };
 
+    if format == PrintSchemaFormat::Completion
+        && matches!(target, SchemaTarget::Report | SchemaTarget::ImpactGraph)
+    {
+        anyhow::bail!(
+            "--completion is only available with --config or --manifest; the report and impact-graph targets have no completion catalog."
+        );
+    }
+
     let content = match (target, format) {
         (SchemaTarget::Report, PrintSchemaFormat::Markdown) => {
             "# Report JSON Schema\n\nRun `print-schema` without flags to print the Draft-07 JSON Schema.\n".to_string()
