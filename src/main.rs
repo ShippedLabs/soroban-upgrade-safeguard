@@ -50,6 +50,8 @@ struct DiagnosticLog {
     quiet: bool,
     verbosity: u8,
     progress_to_stderr: bool,
+    ascii: bool,
+    plain: bool,
 }
 
 impl DiagnosticLog {
@@ -58,11 +60,18 @@ impl DiagnosticLog {
             quiet: args.quiet,
             verbosity: args.verbose,
             progress_to_stderr,
+            ascii: args.ascii,
+            plain: args.plain,
         }
     }
 
     fn progress(&self, line: impl std::fmt::Display) {
         if !self.quiet {
+            let line = if self.ascii || self.plain {
+                report::asciify_progress(&line.to_string())
+            } else {
+                line.to_string()
+            };
             if self.progress_to_stderr {
                 eprintln!("{line}");
             } else {
