@@ -3122,6 +3122,13 @@ fn run_render(args: &RenderArgs) -> Result<()> {
 /// and all, so running this in a pipeline on every stored report is safe
 /// regardless of which reports actually need upgrading.
 fn run_upgrade_report(args: &UpgradeReportArgs) -> Result<()> {
+    if args.report != Path::new("-") && args.report.is_dir() {
+        anyhow::bail!(
+            "Input '{}' is a directory; expected a saved JSON report file.",
+            args.report.display()
+        );
+    }
+
     let raw = if args.report == Path::new("-") {
         std::io::read_to_string(std::io::stdin()).context("Failed to read report from stdin")?
     } else {
