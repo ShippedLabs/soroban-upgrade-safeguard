@@ -217,6 +217,13 @@ fn resolve_ancestor_config(enabled: bool) -> Result<Option<PathBuf>> {
     }
 }
 
+/// Warn on stderr about config settings that are accepted but not applied.
+fn warn_unapplied_settings(path: &Path) {
+    for note in SuppressionConfig::unapplied_settings(path) {
+        eprintln!("Warning: {}: {note}", path.display());
+    }
+}
+
 /// Resolve and load the suppression config: `--config` wins, then the
 /// `SOROBAN_SAFEGUARD_CONFIG` environment variable, then the auto-discovered
 /// `.safeguard.toml` in the current directory, then (with
@@ -236,14 +243,17 @@ fn load_suppressions(
     }
     if let Some(path) = cli_config {
         let config = SuppressionConfig::load_from_path(path)?;
+        warn_unapplied_settings(path);
         return Ok((config, Some((path.to_path_buf(), ConfigSource::Cli))));
     }
     if let Some(env_path) = std::env::var_os(CONFIG_PATH_ENV_VAR) {
         let path = PathBuf::from(env_path);
         let config = SuppressionConfig::load_from_path(&path)?;
+        warn_unapplied_settings(&path);
         return Ok((config, Some((path, ConfigSource::Env))));
     }
     if let Some(config) = SuppressionConfig::load_optional(Path::new(DEFAULT_CONFIG_FILE))? {
+        warn_unapplied_settings(Path::new(DEFAULT_CONFIG_FILE));
         return Ok((
             config,
             Some((
@@ -254,6 +264,7 @@ fn load_suppressions(
     }
     if let Some(path) = resolve_ancestor_config(search_parent_config)? {
         let config = SuppressionConfig::load_from_path(&path)?;
+        warn_unapplied_settings(&path);
         return Ok((config, Some((path, ConfigSource::AncestorSearch))));
     }
     Ok((SuppressionConfig::default(), None))
@@ -6770,6 +6781,7 @@ fn validate_suppression_config(path: &Path) -> Result<()> {
     };
 
     println!("  Parsed {} rule(s).", config.rules.len());
+    warn_unapplied_settings(path);
 
     let validation = config.validate();
     if schema_valid && validation.is_valid() {
