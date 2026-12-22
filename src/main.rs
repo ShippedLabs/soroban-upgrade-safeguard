@@ -1289,6 +1289,12 @@ struct RenderArgs {
     #[arg(long)]
     ascii: bool,
 
+    /// Redact absolute local paths in the report (symlink provenance) before
+    /// rendering, so shared output does not expose usernames or workspace
+    /// layout. Same behavior as --redact-paths on a live run.
+    #[arg(long)]
+    redact_paths: bool,
+
     /// Word-wrap finding messages in text output to this many columns,
     /// overriding detection entirely. When omitted, width is detected only
     /// when stdout is a terminal: the COLUMNS environment variable if set
@@ -2921,12 +2927,15 @@ fn run_render(args: &RenderArgs) -> Result<()> {
         colored::control::set_override(false);
     }
 
-    let report = RenderableReport::from_json_str(&raw).with_context(|| {
+    let mut report = RenderableReport::from_json_str(&raw).with_context(|| {
         format!(
             "Failed to read the saved report at '{}'",
             args.report.display()
         )
     })?;
+    if args.redact_paths {
+        report.redact_local_paths();
+    }
 
     let rendered = match args.format {
         RenderFormat::Text => {
