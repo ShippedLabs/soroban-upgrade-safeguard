@@ -2006,6 +2006,26 @@ fn run_doctor(args: &DoctorArgs) -> Result<()> {
                 serde_json::Value::Object(config),
             );
 
+            let mut environment = serde_json::Map::new();
+            for name in [
+                CONFIG_PATH_ENV_VAR,
+                remote::CACHE_DIR_ENV_VAR,
+                oci::CACHE_DIR_ENV_VAR,
+                soroban_upgrade_safeguard::metadata_cache::CACHE_DIR_ENV_VAR,
+                "NO_COLOR",
+            ] {
+                if let Some(val) = std::env::var_os(name) {
+                    environment.insert(
+                        name.to_string(),
+                        serde_json::json!(val.to_string_lossy().to_string()),
+                    );
+                }
+            }
+            root.insert(
+                "environment".to_string(),
+                serde_json::Value::Object(environment),
+            );
+
             serde_json::to_string_pretty(&root)?
         }
         DoctorFormat::Text => render_doctor_text(
@@ -2112,6 +2132,13 @@ fn render_doctor_text(
         out.push_str(&format!(
             "  {}={}\n",
             oci::CACHE_DIR_ENV_VAR,
+            val.to_string_lossy()
+        ));
+    }
+    if let Some(val) = std::env::var_os(soroban_upgrade_safeguard::metadata_cache::CACHE_DIR_ENV_VAR) {
+        out.push_str(&format!(
+            "  {}={}\n",
+            soroban_upgrade_safeguard::metadata_cache::CACHE_DIR_ENV_VAR,
             val.to_string_lossy()
         ));
     }
@@ -2999,7 +3026,7 @@ fn run_render(args: &RenderArgs) -> Result<()> {
             format!("{text}\n")
         }
         RenderFormat::Markdown => {
-            let markdown = report.to_markdown_with_min_severity(args.min_severity.as_severity());
+            let markdown = report.to_markdown_explained(args.min_severity.as_severity(), args.explain);
             let markdown = destyle_text(markdown, args.ascii, args.plain);
             format!("{markdown}\n")
         }
@@ -5679,7 +5706,7 @@ fn render_single(
     match format {
         OutputFormat::Json => Ok(serde_json::to_string_pretty(&renderable)?),
         OutputFormat::Markdown => {
-            let markdown = renderable.to_markdown_with_min_severity(min_severity);
+            let markdown = renderable.to_markdown_explained(min_severity, explain);
             Ok(destyle_text(markdown, ascii, plain))
         }
         OutputFormat::Text => {
@@ -6896,6 +6923,41 @@ fn run_show_config(args: &Args) -> Result<()> {
     root.insert(
         "oci_fetch".to_string(),
         serde_json::Value::Object(oci_section),
+    );
+
+    let mut metadata_section = serde_json::Map::new();
+    let metadata_cache_env =
+        std::env::var_os(soroban_upgrade_safeguard::metadata_cache::CACHE_DIR_ENV_VAR);
+    metadata_section.insert(
+        "cache_dir".to_string(),
+        match &args.metadata_cache_dir {
+            Some(v) => setting(v.display().to_string(), "cli"),
+            None => setting(
+                soroban_upgrade_safeguard::metadata_cache::default_cache_dir()
+                    .display()
+                    .to_string(),
+                if metadata_cache_env.is_some() {
+                    "env (SOROBAN_SAFEGUARD_METADATA_CACHE)"
+                } else {
+                    "default"
+                },
+            ),
+        },
+    );
+    metadata_section.insert(
+        "no_cache".to_string(),
+        setting(
+            args.no_metadata_cache,
+            if args.no_metadata_cache {
+                "cli"
+            } else {
+                "default"
+            },
+        ),
+    );
+    root.insert(
+        "metadata_cache".to_string(),
+        serde_json::Value::Object(metadata_section),
     );
 
     let mut lineage = serde_json::Map::new();
