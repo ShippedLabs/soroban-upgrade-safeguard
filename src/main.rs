@@ -3577,6 +3577,16 @@ fn main() -> Result<()> {
             .as_ref()
             .expect("--list-versions requires --lineage-store (enforced by clap)");
         let store = soroban_upgrade_safeguard::lineage::LineageStore::load_from_path(path)?;
+        match args.format.unwrap_or(OutputFormat::Text) {
+            OutputFormat::Text => {}
+            OutputFormat::Json => {
+                println!("{}", serde_json::to_string_pretty(&store.records)?);
+                return Ok(());
+            }
+            other => anyhow::bail!(
+                "--list-versions does not support --format {other}; use text or json"
+            ),
+        }
         println!("VERSION_ID\tORDER\tSTATUS\tINTERFACE_HASH");
         for record in &store.records {
             let status = match record.status {
