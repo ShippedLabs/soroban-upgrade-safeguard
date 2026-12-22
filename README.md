@@ -20,8 +20,7 @@ brew tap ShippedLabs/soroban-upgrade-safeguard https://github.com/ShippedLabs/so
 brew install soroban-upgrade-safeguard
 ```
 
-The Homebrew formula is published with the first binary release. To install
-from source instead, use:
+Homebrew support arrives with the first binary release. Until then, install from source with:
 
 ```bash
 cargo install --path .
