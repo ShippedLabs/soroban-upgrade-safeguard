@@ -1283,6 +1283,12 @@ struct RenderArgs {
     #[arg(long)]
     plain: bool,
 
+    /// Use ASCII-only markers instead of emoji ([CRITICAL], [WARN], [INFO],
+    /// [PASS], [FAIL], [SUPPRESSED]). Applies to text and Markdown output;
+    /// --plain takes precedence.
+    #[arg(long)]
+    ascii: bool,
+
     /// Word-wrap finding messages in text output to this many columns,
     /// overriding detection entirely. When omitted, width is detected only
     /// when stdout is a terminal: the COLUMNS environment variable if set
@@ -2930,20 +2936,12 @@ fn run_render(args: &RenderArgs) -> Result<()> {
                 width,
                 args.min_severity.as_severity(),
             );
-            let text = if args.plain {
-                report::plainify(&text)
-            } else {
-                text
-            };
+            let text = destyle_text(text, args.ascii, args.plain);
             format!("{text}\n")
         }
         RenderFormat::Markdown => {
             let markdown = report.to_markdown_with_min_severity(args.min_severity.as_severity());
-            let markdown = if args.plain {
-                report::plainify(&markdown)
-            } else {
-                markdown
-            };
+            let markdown = destyle_text(markdown, args.ascii, args.plain);
             format!("{markdown}\n")
         }
         RenderFormat::GithubActions => {
