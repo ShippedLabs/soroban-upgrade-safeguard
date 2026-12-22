@@ -1111,6 +1111,9 @@ enum Command {
     Categories(CategoriesArgs),
     /// Report environment, version, enabled features, cache locations, and resolved configuration
     Doctor(DoctorArgs),
+    /// Run a language server on stdio: diagnostics, hover and completion for
+    /// safeguard configuration and batch manifest files
+    Lsp,
 }
 
 /// `lint`: validate a single decoded contract spec (and optional storage
@@ -2732,6 +2735,15 @@ const LINT_EXIT_ERROR: i32 = 2;
 const LINT_EXIT_STRICT_WARNINGS: i32 = 3;
 
 /// Validate one decoded contract spec (and optional storage schema) in isolation.
+fn run_lsp() -> Result<()> {
+    let stdin = std::io::stdin();
+    let code = soroban_upgrade_safeguard::lsp::serve(stdin.lock(), std::io::stdout().lock())?;
+    if code != 0 {
+        std::process::exit(code);
+    }
+    Ok(())
+}
+
 fn run_lint(args: &LintArgs) -> Result<()> {
     if args.no_color || std::env::var_os("NO_COLOR").is_some() {
         colored::control::set_override(false);
@@ -3640,6 +3652,7 @@ fn main() -> Result<()> {
         }
         Some(Command::Categories(categories_args)) => return run_categories(categories_args),
         Some(Command::Doctor(doctor_args)) => return run_doctor(doctor_args),
+        Some(Command::Lsp) => return run_lsp(),
         None => {}
     }
 

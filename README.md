@@ -1611,6 +1611,41 @@ Results are recorded in the report's analysis scope (`scope.canonical` in
 JSON, and the `Analysis scope` line in text and Markdown). They are separate
 from upgrade findings and never affect the verdict.
 
+### Editor language server
+
+`soroban-upgrade-safeguard lsp` runs a small Language Server Protocol server on
+stdin/stdout for safeguard configuration (`.safeguard.toml`, `.safeguard.json`)
+and batch manifest files. It supports `initialize`, `shutdown`/`exit`, full
+document synchronization, diagnostics, hover documentation, and key completion.
+
+Diagnostics come from the same validation as the CLI, so TOML and JSON files
+are checked by the same rules and report the same messages and line/column
+locations. Each diagnostic carries a stable rule ID in its `code`:
+
+| Rule ID         | Meaning                                                              |
+| --------------- | -------------------------------------------------------------------- |
+| `SG-CONFIG-001` | The document is not valid safeguard configuration or batch manifest. |
+| `SG-CONFIG-002` | The document is larger than 1 MiB and was not analyzed.              |
+
+The server only parses the text it is sent; it never loads WASM or runs
+anything from the documents. Work is bounded: messages over 8 MiB are skipped,
+at most 100 diagnostics are published per document, at most 64 documents stay
+open, and completion returns at most 200 items.
+
+Point any LSP client at the command, for example in Neovim:
+
+```lua
+vim.lsp.start({
+  name = "soroban-upgrade-safeguard",
+  cmd = { "soroban-upgrade-safeguard", "lsp" },
+  root_dir = vim.fn.getcwd(),
+})
+```
+
+Only files ending in `.toml` or `.json` are analyzed. Resolving references
+across policies, manifests, and extracted specs, go-to-definition, and
+incremental document updates are not implemented; clients send whole documents.
+
 ### Diagnostic logging
 
 Use `-v` / `--verbose` for decoded spec-entry and host-import counts, finding

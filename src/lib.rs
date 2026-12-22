@@ -118,6 +118,11 @@ pub mod loader;
 mod loader;
 
 #[cfg(feature = "unstable")]
+pub mod lsp;
+#[cfg(not(feature = "unstable"))]
+mod lsp;
+
+#[cfg(feature = "unstable")]
 pub mod limits;
 #[cfg(not(feature = "unstable"))]
 mod limits;
