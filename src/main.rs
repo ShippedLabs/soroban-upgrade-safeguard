@@ -1283,6 +1283,18 @@ struct RenderArgs {
     #[arg(long)]
     plain: bool,
 
+    /// Use ASCII-only markers instead of emoji ([CRITICAL], [WARN], [INFO],
+    /// [PASS], [FAIL], [SUPPRESSED]). Applies to text and Markdown output;
+    /// --plain takes precedence.
+    #[arg(long)]
+    ascii: bool,
+
+    /// Redact absolute local paths in the report (symlink provenance) before
+    /// rendering, so shared output does not expose usernames or workspace
+    /// layout. Same behavior as --redact-paths on a live run.
+    #[arg(long)]
+    redact_paths: bool,
+
     /// Word-wrap finding messages in text output to this many columns,
     /// overriding detection entirely. When omitted, width is detected only
     /// when stdout is a terminal: the COLUMNS environment variable if set
@@ -2921,12 +2933,15 @@ fn run_render(args: &RenderArgs) -> Result<()> {
         colored::control::set_override(false);
     }
 
-    let report = RenderableReport::from_json_str(&raw).with_context(|| {
+    let mut report = RenderableReport::from_json_str(&raw).with_context(|| {
         format!(
             "Failed to read the saved report at '{}'",
             args.report.display()
         )
     })?;
+    if args.redact_paths {
+        report.redact_local_paths();
+    }
 
     let rendered = match args.format {
         RenderFormat::Text => {
@@ -2936,20 +2951,12 @@ fn run_render(args: &RenderArgs) -> Result<()> {
                 width,
                 args.min_severity.as_severity(),
             );
-            let text = if args.plain {
-                report::plainify(&text)
-            } else {
-                text
-            };
+            let text = destyle_text(text, args.ascii, args.plain);
             format!("{text}\n")
         }
         RenderFormat::Markdown => {
             let markdown = report.to_markdown_with_min_severity(args.min_severity.as_severity());
-            let markdown = if args.plain {
-                report::plainify(&markdown)
-            } else {
-                markdown
-            };
+            let markdown = destyle_text(markdown, args.ascii, args.plain);
             format!("{markdown}\n")
         }
         RenderFormat::GithubActions => {
@@ -3870,6 +3877,7 @@ fn run_batch(
             plain: args.plain,
             width,
             resolved_manifest: resolved_manifest.as_ref(),
+            new_only: &new_only,
         },
         outputs,
         progress,
@@ -4641,6 +4649,9 @@ struct BatchSummary<'a> {
     width: Option<usize>,
     /// `None` for directory-scan runs, which have no composition to describe.
     resolved_manifest: Option<&'a manifest::ResolvedManifest>,
+    /// Contracts present only in the new directory. They are not compared and
+    /// do not affect the verdict; they are listed so reports show the gap.
+    new_only: &'a [NewOnlyContract],
 }
 
 fn render_batch_summary(
@@ -4658,6 +4669,7 @@ fn render_batch_summary(
         plain,
         width,
         resolved_manifest,
+        new_only,
     } = *summary;
 
     let verdict_summary = BatchVerdictSummary::from_results(results);
@@ -4734,6 +4746,16 @@ fn render_batch_summary(
                         .expect("batch_json is constructed as an object")
                         .insert("manifest".to_string(), resolved.to_json());
                 }
+                if !new_only.is_empty() {
+                    let listed: Vec<serde_json::Value> = new_only
+                        .iter()
+                        .map(|c| serde_json::json!({"name": c.name, "new_path": json_path(&c.new_path)}))
+                        .collect();
+                    batch_json
+                        .as_object_mut()
+                        .expect("batch_json is constructed as an object")
+                        .insert("new_only".to_string(), serde_json::Value::Array(listed));
+                }
                 serde_json::to_string_pretty(&batch_json)?
             }
             OutputFormat::Markdown => {
@@ -4758,6 +4780,14 @@ fn render_batch_summary(
                     verdict_summary.incomplete,
                     verdict_summary.total()
                 ));
+
+                if !new_only.is_empty() {
+                    markdown.push_str("### New-only contracts (not compared)\n\n");
+                    for c in new_only {
+                        markdown.push_str(&format!("- `{}` ({})\n", c.name, c.new_path.display()));
+                    }
+                    markdown.push('\n');
+                }
 
                 markdown.push_str("### Summary\n\n");
                 markdown.push_str(
@@ -4834,6 +4864,13 @@ fn render_batch_summary(
                     "Verdict Summary: {}\n\n",
                     verdict_summary.to_line()
                 ));
+                if !new_only.is_empty() {
+                    text.push_str("New-only contracts (not compared):\n");
+                    for c in new_only {
+                        text.push_str(&format!("  - {} ({})\n", c.name, c.new_path.display()));
+                    }
+                    text.push('\n');
+                }
                 text.push_str("Summary of Contracts:\n");
                 for result in results {
                     let report = result.report();
@@ -5309,6 +5346,20 @@ fn run_single(
                 "📜 Lineage store updated and saved to {}",
                 path.display()
             ));
+        }
+
+        // Rules that matched nothing are usually stale; say so, verdict unchanged.
+        let seen: Vec<&diff::Finding> = safety_report
+            .findings_by_category()
+            .values()
+            .flatten()
+            .map(|f| f.finding())
+            .collect();
+        for rule in suppressions.unmatched_rules(seen) {
+            eprintln!(
+                "Warning: suppression rule matched no finding: {}",
+                rule.describe()
+            );
         }
 
         let render_start = std::time::Instant::now();

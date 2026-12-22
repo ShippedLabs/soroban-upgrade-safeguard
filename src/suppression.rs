@@ -339,6 +339,19 @@ impl SuppressionRule {
 }
 
 impl SuppressionRule {
+    /// Short label for warnings: the category or rule id, plus the target.
+    pub fn describe(&self) -> String {
+        let name = if !self.category.is_empty() {
+            self.category.as_str()
+        } else {
+            self.rule_id.as_deref().unwrap_or("(unnamed)")
+        };
+        match self.target.as_deref() {
+            Some(t) => format!("'{name}' (target '{t}')"),
+            None => format!("'{name}'"),
+        }
+    }
+
     /// Whether this rule matches `finding` exactly on both category and target.
     fn matches(&self, finding: &Finding) -> bool {
         let category_matches = self.category == finding.category
@@ -552,6 +565,14 @@ impl SuppressionConfig {
     /// Return the first rule that matches `finding`, if any.
     pub fn matching_rule(&self, finding: &Finding) -> Option<&SuppressionRule> {
         self.rules.iter().find(|rule| rule.matches(finding))
+    }
+
+    /// Rules that match none of `findings`.
+    pub fn unmatched_rules<'a>(&'a self, findings: Vec<&Finding>) -> Vec<&'a SuppressionRule> {
+        self.rules
+            .iter()
+            .filter(|rule| !findings.iter().any(|f| rule.matches(f)))
+            .collect()
     }
 
     /// Whether any rule matches `finding`.
