@@ -3148,7 +3148,9 @@ fn run_upgrade_report(args: &UpgradeReportArgs) -> Result<()> {
 
     match &args.output {
         Some(path) => {
-            write_atomically(path, json.as_bytes()).with_context(|| {
+            let mut bytes = json.clone().into_bytes();
+            bytes.push(b'\n');
+            write_atomically(path, &bytes).with_context(|| {
                 format!("Failed to write upgraded report to '{}'", path.display())
             })?;
         }
