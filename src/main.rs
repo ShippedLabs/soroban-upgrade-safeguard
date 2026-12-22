@@ -1407,6 +1407,14 @@ struct FuzzMinimizeArgs {
     no_promote: bool,
 }
 
+/// Output format for the `preflight` subcommand.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq, Default)]
+enum PreflightFormat {
+    #[default]
+    Text,
+    Json,
+}
+
 /// `preflight`: validate RPC connectivity and protocol shape only.
 #[derive(ClapArgs, Debug)]
 struct PreflightArgs {
@@ -1426,12 +1434,12 @@ struct PreflightArgs {
     allow_http_local: bool,
 
     /// Timeout, in seconds, for the preflight request.
-    #[arg(long, value_name = "SECONDS", default_value_t = preflight::DEFAULT_PREFLIGHT_TIMEOUT.as_secs())]
+    #[arg(long, value_name = "SECONDS", default_value_t = preflight::DEFAULT_PREFLIGHT_TIMEOUT.as_secs(), value_parser = clap::value_parser!(u64).range(1..))]
     timeout_secs: u64,
 
     /// Output format
-    #[arg(long, value_enum, ignore_case = true, default_value_t = OutputFormat::Text)]
-    format: OutputFormat,
+    #[arg(long, value_enum, ignore_case = true, default_value_t = PreflightFormat::Text)]
+    format: PreflightFormat,
 
     /// Do not color output
     #[arg(long)]
@@ -1578,7 +1586,7 @@ struct PrintSchemaArgs {
     target: SchemaTarget,
 
     /// Shorthand to print the safeguard configuration schema (`--target config`).
-    #[arg(long)]
+    #[arg(long, conflicts_with = "manifest")]
     config: bool,
 
     /// Shorthand to print the batch manifest schema (`--target manifest`).
@@ -1590,7 +1598,7 @@ struct PrintSchemaArgs {
     format: PrintSchemaFormat,
 
     /// Shorthand to output editor completion and hover catalog (`--format completion`).
-    #[arg(long)]
+    #[arg(long, conflicts_with = "markdown")]
     completion: bool,
 
     /// Shorthand to output Markdown documentation (`--format markdown`).
@@ -1749,7 +1757,7 @@ fn run_preflight(args: &PreflightArgs) -> Result<()> {
     let report =
         preflight::run_preflight_with_timeout(&config, Duration::from_secs(args.timeout_secs));
 
-    let content = if args.format == OutputFormat::Json {
+    let content = if args.format == PreflightFormat::Json {
         serde_json::to_string_pretty(&report)?
     } else {
         render_preflight_text(&report)
@@ -2816,6 +2824,9 @@ fn run_verify_attestation(args: &VerifyAttestationArgs) -> Result<()> {
         let (id, path) = item
             .split_once('=')
             .ok_or_else(|| anyhow::anyhow!("--trusted-key must use ID=PATH"))?;
+        if trusted.contains_key(id) {
+            anyhow::bail!("--trusted-key identity '{id}' was given more than once.");
+        }
         trusted.insert(
             id.to_string(),
             std::fs::read(path).with_context(|| format!("Failed to read trusted key '{id}'."))?,
