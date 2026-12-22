@@ -50,6 +50,8 @@ struct DiagnosticLog {
     quiet: bool,
     verbosity: u8,
     progress_to_stderr: bool,
+    ascii: bool,
+    plain: bool,
 }
 
 impl DiagnosticLog {
@@ -58,11 +60,18 @@ impl DiagnosticLog {
             quiet: args.quiet,
             verbosity: args.verbose,
             progress_to_stderr,
+            ascii: args.ascii,
+            plain: args.plain,
         }
     }
 
     fn progress(&self, line: impl std::fmt::Display) {
         if !self.quiet {
+            let line = if self.ascii || self.plain {
+                report::asciify_progress(&line.to_string())
+            } else {
+                line.to_string()
+            };
             if self.progress_to_stderr {
                 eprintln!("{line}");
             } else {
@@ -277,8 +286,10 @@ enum OutputFormat {
     /// A single machine-readable JSON document for CI and dashboards.
     Json,
     /// Markdown document suitable for PR descriptions and comments.
+    #[value(alias = "md")]
     Markdown,
     /// GitHub Actions workflow annotations.
+    #[value(alias = "gha")]
     GithubActions,
 }
 
@@ -463,10 +474,12 @@ enum RenderFormat {
     #[default]
     Text,
     /// Markdown document suitable for PR descriptions and comments.
+    #[value(alias = "md")]
     Markdown,
     /// GitHub Actions workflow annotations (`::error::`, `::warning::`,
     /// `::notice::`). Reuses the same renderer as `--format github-actions`
     /// on the main comparison command.
+    #[value(alias = "gha")]
     GithubActions,
 }
 
@@ -3357,23 +3370,29 @@ fn run_fuzz_minimize(args: &FuzzMinimizeArgs) -> Result<()> {
         )
     })?;
 
+    // --json only changes the output format: stdout stays one JSON document
+    // and the fixture is still promoted below unless --no-promote is set.
     if args.json {
         println!("{}", serde_json::to_string_pretty(&result)?);
-        return Ok(());
+    } else {
+        eprintln!(
+            "✅ Minimized {} → {} bytes in {} steps ({} accepted).",
+            result.original_len,
+            result.minimized_len,
+            result.steps_attempted,
+            result.steps_accepted
+        );
+        eprintln!("   Failure class : {}", result.failure_class);
+        eprintln!("   SHA-256 digest: {}", result.digest);
     }
 
-    eprintln!(
-        "✅ Minimized {} → {} bytes in {} steps ({} accepted).",
-        result.original_len, result.minimized_len, result.steps_attempted, result.steps_accepted
-    );
-    eprintln!("   Failure class : {}", result.failure_class);
-    eprintln!("   SHA-256 digest: {}", result.digest);
-
     if args.no_promote {
-        use std::io::Write;
-        std::io::stdout()
-            .write_all(&result.minimized_bytes)
-            .context("Failed to write minimized bytes to stdout")?;
+        if !args.json {
+            use std::io::Write;
+            std::io::stdout()
+                .write_all(&result.minimized_bytes)
+                .context("Failed to write minimized bytes to stdout")?;
+        }
         return Ok(());
     }
 

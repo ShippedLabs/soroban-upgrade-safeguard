@@ -1374,6 +1374,8 @@ impl BuildMetrics {
 /// A machine-readable view of a SafetyReport for JSON output.
 pub type SafetyReportJson = RenderableReport;
 
+/// Replace emoji markers, box-drawing rules, arrows and typographic dashes
+/// with ASCII, so a `--ascii` report body is plain ASCII throughout.
 pub fn asciify_markers(text: &str) -> String {
     text.replace("🔕 ", "")
         .replace('🔕', "[SUPPRESSED]")
@@ -1384,13 +1386,51 @@ pub fn asciify_markers(text: &str) -> String {
         .replace('❌', "[FAIL]")
         .replace("⚠️", "[WARNING]")
         .replace('⚠', "[WARNING]")
+        .replace('↳', "->")
+        .replace('→', "->")
+        .replace('─', "-")
+        .replace('\u{2014}', "-")
+        .replace('–', "-")
+        .replace('━', "=")
+        .replace('…', "...")
+        .replace('✗', "x")
+        .replace('Δ', "Delta")
 }
 
-/// Strip the decorative Unicode `asciify_markers` intentionally leaves alone
-/// (the `↳` guidance/reason arrow, and the `─` box-drawing separator around
-/// the provenance block), for output that must be fully plain: no color, no
-/// Unicode markers, no decorative separators. Callers combine this with
-/// disabling color (see `--plain`); it does not touch color itself.
+/// ASCII form of a progress line: everything `asciify_markers` does, plus the
+/// tree glyphs, and any remaining emoji or symbol is dropped along with the
+/// space that followed it.
+pub fn asciify_progress(text: &str) -> String {
+    let text = asciify_markers(text)
+        .replace('├', "|")
+        .replace('└', "`")
+        .replace('·', "-")
+        .replace('•', "*")
+        .replace('≈', "~");
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if !is_pictograph(c) {
+            out.push(c);
+            continue;
+        }
+        while chars.next_if_eq(&'\u{fe0f}').is_some() {}
+        while chars.next_if_eq(&' ').is_some() {}
+    }
+    out
+}
+
+fn is_pictograph(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x2300..=0x23FF | 0x2600..=0x27BF | 0x2B00..=0x2BFF | 0x1F000..=0x1FAFF | 0xFE0F
+    )
+}
+
+/// Output that must be fully plain: no color, no Unicode markers, no
+/// decorative separators (the `↳` guidance arrow and the `─` rules around the
+/// provenance block). Callers combine this with disabling color (see
+/// `--plain`); it does not touch color itself.
 pub fn plainify(text: &str) -> String {
     asciify_markers(text).replace('↳', "->").replace('─', "-")
 }
