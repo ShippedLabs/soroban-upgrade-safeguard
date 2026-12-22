@@ -575,13 +575,17 @@ impl SuppressionConfig {
         let Ok(table) = contents.parse::<toml::Table>() else {
             return Vec::new();
         };
-        UNAPPLIED_KEYS
+        let mut notes: Vec<String> = UNAPPLIED_KEYS
             .iter()
             .filter(|key| table.contains_key(**key))
             .map(|key| {
                 format!("'{key}' is accepted by the schema but not applied; use the command-line option instead")
             })
-            .collect()
+            .collect();
+        if table.contains_key("complexity_budget") {
+            notes.push("[[complexity_budget]] is not enforced by the CLI; its entries are ignored".to_string());
+        }
+        notes
     }
 
     /// Return the first rule that matches `finding`, if any.
