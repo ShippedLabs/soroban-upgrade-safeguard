@@ -5182,6 +5182,26 @@ fn verify_policy_bundle(
     Ok(Some(VerifiedPolicyBundle { policy, provenance }))
 }
 
+/// Reject an `--output` path that resolves to one of the input WASM files, so
+/// a report never replaces the build that was just compared.
+fn ensure_output_not_input(outputs: &[OutputSpec], inputs: &[PathBuf]) -> Result<()> {
+    for path in outputs.iter().filter_map(|spec| spec.path.as_ref()) {
+        let Ok(output) = std::fs::canonicalize(path) else {
+            continue;
+        };
+        for input in inputs.iter().filter(|p| !is_stdin_wasm_path(p)) {
+            if std::fs::canonicalize(input).is_ok_and(|resolved| resolved == output) {
+                anyhow::bail!(
+                    "Output path '{}' is the same file as input '{}'. Choose a different --output path.",
+                    path.display(),
+                    input.display()
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Run a single-pair comparison. Returns `Ok(true)` for a safe verdict and
 /// `Ok(false)` for an unsafe one, which the caller turns into exit code 1
 /// *after* it has written `--metrics-file`; exiting here would skip that write.
@@ -5191,6 +5211,7 @@ fn run_single(
     suppressions: &SuppressionConfig,
     progress: &dyn Fn(String),
 ) -> Result<bool> {
+    ensure_output_not_input(outputs, &args.wasm_paths)?;
     if args.interface_lockfile.is_some() && args.wasm_paths.len() != 1 {
         anyhow::bail!("--interface-lockfile requires exactly one candidate WASM path");
     }
