@@ -1950,7 +1950,7 @@ What the tool does not cover today:
 
 - **Resource `[limits]` are not enforced.** In batch manifests the `[limits]` table is resolved and reported only, and the main comparison pipeline does not thread a `.safeguard.toml` `[limits]` table into live WASM parsing. See [Batch Manifests](docs/batch_manifests.md#schema) and [Policy Bundles](docs/policy-bundles.md#scope-of-this-pass).
 - **`[[dependencies]]` in a batch manifest is not propagated.** It parses and appears in provenance, but cross-contract propagation is not wired up. See [Batch Manifests](docs/batch_manifests.md#what-is-not-wired-up).
-- **Batch mode compares local files only.** Per-pair RPC settings and storage schemas are not supported. See [Batch Manifests](docs/batch_manifests.md#what-is-not-wired-up).
+- **Batch mode compares local WASM files and supports per-pair storage schemas.** Per-pair RPC settings are not supported. See [Batch Manifests](docs/batch_manifests.md#what-is-not-wired-up).
 - **A new artifact with no old counterpart is not compared.** In a directory comparison it is listed as a warning and does not affect the verdict. See [Comparing two directories of builds](#comparing-two-directories-of-builds).
 
 ## Documentation
@@ -1990,7 +1990,7 @@ More detailed guides live in the [docs](docs/) folder. See the [Documentation In
 - [Multi-Axis Compatibility](docs/multi_axis_compatibility.md): covers the separate storage, call-ABI, and event-indexer compatibility axes and how findings are classified across each.
 - [Transitioning to Multi-Axis Compatibility Gating](docs/multi_axis_policy_tutorial.md): a step-by-step tutorial for moving CI from single-severity validation to per-axis gating.
 - [Compatibility Budgets](docs/compatibility_budgets.md): per-axis and per-rule compatibility budgets, how they are declared, and how budget exhaustion affects the run verdict.
-- [Named Policy Profiles](docs/named_policy_profiles.md): selecting named policy profiles from configuration and the CLI to apply pre-defined sets of compatibility rules.
+- [Named Policy Profiles](docs/named_policy_profiles.md): named policy profile design and current CLI availability status.
 - [Configuration Resolution](docs/config-resolution.md): the precedence order for resolving a suppression config — CLI flag, environment variable, and default file discovery.
 - [Configuration Schema & Compatibility](docs/config_schema_compatibility.md): JSON Schemas for safeguard configuration and batch manifests, editor auto-completion catalog, and schema compatibility policy.
 - [Differential Oracle Tests](docs/oracle_differential_tests.md): oracle differential tests that compare the tool's internal type-model against an independent reference decoder for validation.

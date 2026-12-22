@@ -21,6 +21,8 @@
 | Process many comparison jobs from stdin in a streaming pipeline | [`stream`](#stream) |
 | Check whether a single contract spec is structurally well-formed | [`lint`](#lint) |
 | Verify RPC connectivity and the JSON-RPC response format | [`preflight`](#preflight) |
+| Diagnose a run or resolved configuration | [`doctor`](#doctor) |
+| Minimize a crashing fuzz input | [`fuzz-minimize`](#fuzz-minimize) |
 | List every finding category with severity, trigger, and remediation | [`categories`](#categories) |
 | Output JSON Schema for reports, configuration, batch manifests, or editor completion | [`print-schema`](#print-schema) |
 | Compare all contracts in two directories at once | `--old-dir` / `--new-dir` (no subcommand) |
@@ -206,6 +208,25 @@ soroban-upgrade-safeguard lint ./wasm/v1.wasm --storage-schema schema.json --str
 ```
 
 See [Lint Rules Reference](lint_rules_reference.md) for the full rule catalog and exit codes.
+
+### `doctor`
+
+Reports tool/configuration diagnostics without loading WASM or making a network request:
+
+```bash
+soroban-upgrade-safeguard doctor
+soroban-upgrade-safeguard doctor --format json
+```
+
+### `fuzz-minimize`
+
+Minimizes a crashing input and writes a fixture plus metadata:
+
+```bash
+soroban-upgrade-safeguard fuzz-minimize ./crashing_input.bin \
+  --kind parser \
+  --output-dir fuzz/fixtures
+```
 
 ### `preflight`
 

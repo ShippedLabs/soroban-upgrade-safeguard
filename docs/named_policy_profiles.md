@@ -1,5 +1,10 @@
 # Named Policy Profiles
 
+> **Current CLI status:** named policy profiles are not applied by the CLI yet.
+> `[profiles.*]`, `--profile`, and `SAFEGUARD_PROFILE` shown below are not a
+> working feature in the current binary. Commands that select a profile are
+> therefore invalid or have no effect and should not be used in automation.
+
 One repository often needs different policies for local development, pull
 requests, release candidates, and emergency validation. Maintaining a
 separate `.safeguard.toml` per situation duplicates the `[[suppress]]`
