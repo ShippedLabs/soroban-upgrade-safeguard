@@ -229,7 +229,7 @@ fn engine_version() -> &'static str {
 
 #[pymodule]
 fn _native(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("SafeguardError", py.get_type::<SafeguardError>())?;
+    m.add("SafeguardError", py.get_type_bound::<SafeguardError>())?;
     m.add_function(wrap_pyfunction!(compare_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(compare_files, m)?)?;
     m.add_function(wrap_pyfunction!(engine_version, m)?)?;
