@@ -194,19 +194,34 @@ pub trait AttestationSigner {
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>, AttestationError>;
 }
 
+/// The DER bytes inside a PEM `PRIVATE KEY` block, or `None` when `bytes` is
+/// not PEM text (in which case the caller treats it as DER).
+fn pem_private_key_der(bytes: &[u8]) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let body = text
+        .trim()
+        .strip_prefix("-----BEGIN PRIVATE KEY-----")?
+        .strip_suffix("-----END PRIVATE KEY-----")?;
+    let encoded: String = body.split_whitespace().collect();
+    BASE64.decode(encoded).ok()
+}
+
 pub struct Ed25519Signer {
     key_id: String,
     key_pair: signature::Ed25519KeyPair,
 }
 
 impl Ed25519Signer {
-    /// Load an Ed25519 key from unencrypted PKCS#8 v1 or v2 bytes. Diagnostics
-    /// never include the supplied bytes.
+    /// Load an Ed25519 key from unencrypted PKCS#8 v1 or v2 bytes, either raw
+    /// DER or a `-----BEGIN PRIVATE KEY-----` PEM block. Diagnostics never
+    /// include the supplied bytes.
     pub fn from_pkcs8(
         key_id: impl Into<String>,
         private_key: &[u8],
     ) -> Result<Self, AttestationError> {
-        let key_pair = signature::Ed25519KeyPair::from_pkcs8_maybe_unchecked(private_key)
+        let der = pem_private_key_der(private_key);
+        let key_bytes = der.as_deref().unwrap_or(private_key);
+        let key_pair = signature::Ed25519KeyPair::from_pkcs8_maybe_unchecked(key_bytes)
             .map_err(|_| AttestationError::InvalidPrivateKey)?;
         Ok(Self {
             key_id: key_id.into(),
@@ -586,6 +601,18 @@ mod tests {
         let result = verify_signatures(&envelope, &trusted);
         assert!(result.verified);
         assert_eq!(result.signer_identities, vec!["build-key"]);
+    }
+
+    #[test]
+    fn signer_accepts_a_pem_encoded_key() {
+        let key = signature::Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+        let pem = format!(
+            "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+            BASE64.encode(key.as_ref())
+        );
+        let from_pem = Ed25519Signer::from_pkcs8("pem-key", pem.as_bytes()).unwrap();
+        let from_der = Ed25519Signer::from_pkcs8("der-key", key.as_ref()).unwrap();
+        assert_eq!(from_pem.public_key(), from_der.public_key());
     }
 
     #[test]
