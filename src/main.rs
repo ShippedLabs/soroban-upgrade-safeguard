@@ -3859,6 +3859,7 @@ fn run_batch(args: &Args, outputs: &[OutputSpec], progress: &dyn Fn(String)) -> 
             plain: args.plain,
             width,
             resolved_manifest: resolved_manifest.as_ref(),
+            new_only: &new_only,
         },
         outputs,
         progress,
@@ -4615,6 +4616,9 @@ struct BatchSummary<'a> {
     width: Option<usize>,
     /// `None` for directory-scan runs, which have no composition to describe.
     resolved_manifest: Option<&'a manifest::ResolvedManifest>,
+    /// Contracts present only in the new directory. They are not compared and
+    /// do not affect the verdict; they are listed so reports show the gap.
+    new_only: &'a [NewOnlyContract],
 }
 
 fn render_batch_summary(
@@ -4632,6 +4636,7 @@ fn render_batch_summary(
         plain,
         width,
         resolved_manifest,
+        new_only,
     } = *summary;
 
     let verdict_summary = BatchVerdictSummary::from_results(results);
@@ -4708,6 +4713,16 @@ fn render_batch_summary(
                         .expect("batch_json is constructed as an object")
                         .insert("manifest".to_string(), resolved.to_json());
                 }
+                if !new_only.is_empty() {
+                    let listed: Vec<serde_json::Value> = new_only
+                        .iter()
+                        .map(|c| serde_json::json!({"name": c.name, "new_path": json_path(&c.new_path)}))
+                        .collect();
+                    batch_json
+                        .as_object_mut()
+                        .expect("batch_json is constructed as an object")
+                        .insert("new_only".to_string(), serde_json::Value::Array(listed));
+                }
                 serde_json::to_string_pretty(&batch_json)?
             }
             OutputFormat::Markdown => {
@@ -4732,6 +4747,14 @@ fn render_batch_summary(
                     verdict_summary.incomplete,
                     verdict_summary.total()
                 ));
+
+                if !new_only.is_empty() {
+                    markdown.push_str("### New-only contracts (not compared)\n\n");
+                    for c in new_only {
+                        markdown.push_str(&format!("- `{}` ({})\n", c.name, c.new_path.display()));
+                    }
+                    markdown.push('\n');
+                }
 
                 markdown.push_str("### Summary\n\n");
                 markdown.push_str(
@@ -4808,6 +4831,13 @@ fn render_batch_summary(
                     "Verdict Summary: {}\n\n",
                     verdict_summary.to_line()
                 ));
+                if !new_only.is_empty() {
+                    text.push_str("New-only contracts (not compared):\n");
+                    for c in new_only {
+                        text.push_str(&format!("  - {} ({})\n", c.name, c.new_path.display()));
+                    }
+                    text.push('\n');
+                }
                 text.push_str("Summary of Contracts:\n");
                 for result in results {
                     let report = result.report();
