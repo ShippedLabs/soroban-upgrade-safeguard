@@ -5671,7 +5671,17 @@ fn run_single(
         result
     };
 
-    let is_safe = run_comparison_tracked(&progress)?;
+    // In watch mode a failing first cycle (a corrupt or half-written input) is
+    // reported and the watcher still starts, so fixing the input triggers a new
+    // cycle. Without --watch the error is returned and the run exits 1 as before.
+    let is_safe = match run_comparison_tracked(&progress) {
+        Ok(is_safe) => is_safe,
+        Err(e) if args.watch && !watch_paths.is_empty() => {
+            eprintln!("\n⚠️  Error during comparison: {e:#}");
+            false
+        }
+        Err(e) => return Err(e),
+    };
 
     // Print metadata-cache stats if requested (after the run so the final
     // hit/miss counts are available in a future extension; for now this
