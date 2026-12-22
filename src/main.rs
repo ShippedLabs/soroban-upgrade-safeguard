@@ -5305,6 +5305,20 @@ fn run_single(
             ));
         }
 
+        // Rules that matched nothing are usually stale; say so, verdict unchanged.
+        let seen: Vec<&diff::Finding> = safety_report
+            .findings_by_category()
+            .values()
+            .flatten()
+            .map(|f| f.finding())
+            .collect();
+        for rule in suppressions.unmatched_rules(seen) {
+            eprintln!(
+                "Warning: suppression rule matched no finding: {}",
+                rule.describe()
+            );
+        }
+
         let render_start = std::time::Instant::now();
         render_to_outputs(
             &safety_report,
