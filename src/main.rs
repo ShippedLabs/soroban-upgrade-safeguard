@@ -1558,7 +1558,7 @@ struct PrintSchemaArgs {
     target: SchemaTarget,
 
     /// Shorthand to print the safeguard configuration schema (`--target config`).
-    #[arg(long)]
+    #[arg(long, conflicts_with = "manifest")]
     config: bool,
 
     /// Shorthand to print the batch manifest schema (`--target manifest`).
@@ -1570,7 +1570,7 @@ struct PrintSchemaArgs {
     format: PrintSchemaFormat,
 
     /// Shorthand to output editor completion and hover catalog (`--format completion`).
-    #[arg(long)]
+    #[arg(long, conflicts_with = "markdown")]
     completion: bool,
 
     /// Shorthand to output Markdown documentation (`--format markdown`).
