@@ -2971,10 +2971,11 @@ fn render_attestation_verification(
     ];
     if let Some(failures) = result["failures"].as_array() {
         for failure in failures {
-            lines.push(format!(
-                "Failure: {}",
-                failure["message"].as_str().unwrap_or("unknown failure")
-            ));
+            let message = failure["message"].as_str().unwrap_or("unknown failure");
+            lines.push(match failure["subject"].as_str() {
+                Some(subject) => format!("Failure: {message} (subject: {subject})"),
+                None => format!("Failure: {message}"),
+            });
         }
     }
     Ok(lines.join("\n"))
