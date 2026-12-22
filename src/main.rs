@@ -2546,11 +2546,12 @@ fn run_lockfile(args: &LockfileArgs) -> Result<()> {
             )
         })?;
     }
+    let existed = args.output.exists();
     write_atomically(&args.output, &contents)
         .with_context(|| format!("Failed to write lockfile '{}'.", args.output.display()))?;
     println!(
         "{} {} ({})",
-        if args.force { "Updated" } else { "Generated" },
+        if existed { "Updated" } else { "Generated" },
         args.output.display(),
         contract_spec.interface_hash()
     );
