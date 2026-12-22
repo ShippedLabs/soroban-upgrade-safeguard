@@ -17,9 +17,13 @@ WORKDIR /app
 # without any application source. This layer is only invalidated when
 # Cargo.toml or Cargo.lock change.
 COPY Cargo.toml Cargo.lock ./
-RUN mkdir src \
+# The root manifest declares workspace members; Cargo must be able to load
+# their manifests even though only the root package is built.
+COPY bindings/python/Cargo.toml bindings/python/Cargo.toml
+COPY bindings/node/Cargo.toml bindings/node/Cargo.toml
+RUN mkdir -p src bindings/python/src bindings/node/src \
     && echo 'fn main() {}' > src/main.rs \
-    && touch src/lib.rs
+    && touch src/lib.rs bindings/python/src/lib.rs bindings/node/src/lib.rs
 RUN cargo build --release
 # Remove stub root-crate artifacts so the real binary is always relinked.
 RUN rm -f target/release/soroban-upgrade-safeguard \
