@@ -1638,6 +1638,9 @@ fn rpc_config(url: &str, headers: &[String], allow_http_local: bool) -> Result<R
 
 /// Decode one build and emit its interface as JSON, or just its hash.
 fn run_extract(args: &ExtractArgs) -> Result<()> {
+    if let (Some(input), Some(output)) = (&args.wasm, &args.output) {
+        ensure_output_is_not_input(output, input)?;
+    }
     let build = match (&args.wasm, &args.contract_id) {
         (Some(path), None) => load_wasm_input(
             path,
@@ -2614,6 +2617,10 @@ const LINT_EXIT_STRICT_WARNINGS: i32 = 3;
 fn run_lint(args: &LintArgs) -> Result<()> {
     if args.no_color || std::env::var_os("NO_COLOR").is_some() {
         colored::control::set_override(false);
+    }
+
+    if let (Some(input), Some(output)) = (&args.wasm, &args.output) {
+        ensure_output_is_not_input(output, input)?;
     }
 
     let build = match (&args.wasm, &args.contract_id) {
@@ -5803,6 +5810,24 @@ impl<'a> Drop for AtomicWriteCleanup<'a> {
             let _ = std::fs::remove_file(self.temp_path);
         }
     }
+}
+
+/// Reject an output path that resolves to the same file as an input, so a
+/// command can never replace its own input build.
+fn ensure_output_is_not_input(output: &Path, input: &Path) -> Result<()> {
+    if output == Path::new("-") || input == Path::new("-") {
+        return Ok(());
+    }
+    if let (Ok(out), Ok(inp)) = (std::fs::canonicalize(output), std::fs::canonicalize(input)) {
+        if out == inp {
+            anyhow::bail!(
+                "Output path '{}' is the same file as the input '{}'. Choose a different --output path.",
+                output.display(),
+                input.display()
+            );
+        }
+    }
+    Ok(())
 }
 
 fn write_atomically(path: &Path, content: &[u8]) -> Result<()> {
