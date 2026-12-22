@@ -3177,9 +3177,6 @@ fn run_upgrade_report(args: &UpgradeReportArgs) -> Result<()> {
 
 /// Generate a suppression config from current findings.
 fn run_init(args: &InitArgs) -> Result<()> {
-    use std::fs;
-    use std::io::Write;
-
     let config_path = &args.output;
 
     // Never replace an input build, even with --force.
@@ -3314,9 +3311,8 @@ fn run_init(args: &InitArgs) -> Result<()> {
     }
 
     // Write the file
-    let mut file = fs::File::create(config_path)?;
-    file.write_all(content.as_bytes())?;
-    file.sync_all()?;
+    write_atomically(config_path, content.as_bytes())
+        .with_context(|| format!("Failed to write config '{}'.", config_path.display()))?;
 
     println!("✅ Generated {}", config_path.display());
     println!("📝 Found {} finding(s) requiring attention", findings.len());
