@@ -656,10 +656,10 @@ struct Args {
     #[arg(short = 'v', long, action = clap::ArgAction::Count)]
     verbose: u8,
 
-    /// Control when ANSI color is used. --no-color overrides this option.
-    /// Values are accepted in any case, like --format.
-    #[arg(long, value_enum, ignore_case = true, default_value_t = ColorMode::Auto)]
-    color: ColorMode,
+    /// Control when ANSI color is used (default: auto). --no-color overrides
+    /// this option. Values are accepted in any case, like --format.
+    #[arg(long, value_enum, ignore_case = true)]
+    color: Option<ColorMode>,
 
     /// Allow HTTP connections for RPC when the host is a loopback address
     /// (`localhost`, `127.0.0.1`, or `::1`). Without this flag, and for
@@ -3550,12 +3550,12 @@ fn main() -> Result<()> {
 
     if should_disable_color(
         args.no_color || args.plain,
-        args.color,
+        args.color.unwrap_or_default(),
         std::env::var_os("NO_COLOR").is_some(),
         std::io::stdout().is_terminal(),
     ) {
         colored::control::set_override(false);
-    } else if args.color == ColorMode::Always {
+    } else if args.color == Some(ColorMode::Always) {
         colored::control::set_override(true);
     }
 
@@ -6872,7 +6872,10 @@ fn run_show_config(args: &Args) -> Result<()> {
     );
     output.insert(
         "color".to_string(),
-        setting(format!("{:?}", args.color).to_lowercase(), "cli or default"),
+        setting(
+            format!("{:?}", args.color.unwrap_or_default()).to_lowercase(),
+            if args.color.is_some() { "cli" } else { "default" },
+        ),
     );
     output.insert(
         "ascii".to_string(),
