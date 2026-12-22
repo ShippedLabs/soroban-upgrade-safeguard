@@ -3135,6 +3135,13 @@ fn run_render(args: &RenderArgs) -> Result<()> {
 /// and all, so running this in a pipeline on every stored report is safe
 /// regardless of which reports actually need upgrading.
 fn run_upgrade_report(args: &UpgradeReportArgs) -> Result<()> {
+    if args.report != Path::new("-") && args.report.is_dir() {
+        anyhow::bail!(
+            "Input '{}' is a directory; expected a saved JSON report file.",
+            args.report.display()
+        );
+    }
+
     let raw = if args.report == Path::new("-") {
         std::io::read_to_string(std::io::stdin()).context("Failed to read report from stdin")?
     } else {
@@ -3423,45 +3430,47 @@ fn main() -> Result<()> {
     let args = Args::parse();
     let log = DiagnosticLog::new(&args, false);
 
-    if args.clear_remote_cache {
-        let dir = args
-            .remote_cache_dir
-            .clone()
-            .unwrap_or_else(remote::default_cache_dir);
-        remote::clear_cache(&dir)
-            .with_context(|| format!("Failed to clear remote cache at '{}'", dir.display()))?;
-        log.progress(format_args!(
-            "Cleared remote artifact cache at '{}'",
-            dir.display()
-        ));
-        return Ok(());
-    }
+    if args.clear_remote_cache || args.clear_oci_cache || args.clear_metadata_cache {
+        let mut failed = false;
+        let mut report_clear = |label: &str, dir: &Path, result: std::io::Result<()>| {
+            match result {
+                Ok(()) => log.progress(format_args!("Cleared {label} at '{}'", dir.display())),
+                Err(err) => {
+                    eprintln!("error: Failed to clear {label} at '{}': {err}", dir.display());
+                    failed = true;
+                }
+            }
+        };
 
-    if args.clear_oci_cache {
-        let dir = args
-            .oci_cache_dir
-            .clone()
-            .unwrap_or_else(oci::default_cache_dir);
-        oci::clear_cache(&dir)
-            .with_context(|| format!("Failed to clear OCI cache at '{}'", dir.display()))?;
-        log.progress(format_args!(
-            "Cleared OCI artifact cache at '{}'",
-            dir.display()
-        ));
-        return Ok(());
-    }
+        if args.clear_remote_cache {
+            let dir = args
+                .remote_cache_dir
+                .clone()
+                .unwrap_or_else(remote::default_cache_dir);
+            report_clear("remote artifact cache", &dir, remote::clear_cache(&dir));
+        }
+        if args.clear_oci_cache {
+            let dir = args
+                .oci_cache_dir
+                .clone()
+                .unwrap_or_else(oci::default_cache_dir);
+            report_clear("OCI artifact cache", &dir, oci::clear_cache(&dir));
+        }
+        if args.clear_metadata_cache {
+            let dir = args
+                .metadata_cache_dir
+                .clone()
+                .unwrap_or_else(soroban_upgrade_safeguard::metadata_cache::default_cache_dir);
+            report_clear(
+                "parsed-metadata cache",
+                &dir,
+                soroban_upgrade_safeguard::metadata_cache::clear_cache(&dir),
+            );
+        }
 
-    if args.clear_metadata_cache {
-        let dir = args
-            .metadata_cache_dir
-            .clone()
-            .unwrap_or_else(soroban_upgrade_safeguard::metadata_cache::default_cache_dir);
-        soroban_upgrade_safeguard::metadata_cache::clear_cache(&dir)
-            .with_context(|| format!("Failed to clear metadata cache at '{}'", dir.display()))?;
-        log.progress(format_args!(
-            "Cleared parsed-metadata cache at '{}'",
-            dir.display()
-        ));
+        if failed {
+            anyhow::bail!("One or more requested caches could not be cleared");
+        }
         return Ok(());
     }
 
@@ -5192,6 +5201,54 @@ fn verify_policy_bundle(
     Ok(Some(VerifiedPolicyBundle { policy, provenance }))
 }
 
+/// Reject an `--output` path that resolves to one of the input WASM files, so
+/// a report never replaces the build that was just compared.
+fn ensure_output_not_input(outputs: &[OutputSpec], inputs: &[PathBuf]) -> Result<()> {
+    for path in outputs.iter().filter_map(|spec| spec.path.as_ref()) {
+        let Ok(output) = std::fs::canonicalize(path) else {
+            continue;
+        };
+        for input in inputs.iter().filter(|p| !is_stdin_wasm_path(p)) {
+            if std::fs::canonicalize(input).is_ok_and(|resolved| resolved == output) {
+                anyhow::bail!(
+                    "Output path '{}' is the same file as input '{}'. Choose a different --output path.",
+                    path.display(),
+                    input.display()
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Explain a positional path that is really a subcommand name, which happens
+/// when a flag is placed before the subcommand.
+fn ensure_not_subcommand_name(paths: &[PathBuf]) -> Result<()> {
+    let command = Args::command();
+    for path in paths {
+        let Some(name) = path.to_str() else {
+            continue;
+        };
+        if command.find_subcommand(name).is_none() {
+            continue;
+        }
+        let mut rest: Vec<String> = std::env::args_os()
+            .skip(1)
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        if let Some(pos) = rest.iter().position(|arg| arg == name) {
+            rest.remove(pos);
+        }
+        anyhow::bail!(
+            "'{name}' is a subcommand name, not a WASM path. Flags must come after the subcommand, \
+             for example:\n       soroban-upgrade-safeguard {name} {}\n\
+             If you meant a file named '{name}', pass it as './{name}'.",
+            rest.join(" ")
+        );
+    }
+    Ok(())
+}
+
 /// Run a single-pair comparison. Returns `Ok(true)` for a safe verdict and
 /// `Ok(false)` for an unsafe one, which the caller turns into exit code 1
 /// *after* it has written `--metrics-file`; exiting here would skip that write.
@@ -5201,6 +5258,8 @@ fn run_single(
     suppressions: &SuppressionConfig,
     progress: &dyn Fn(String),
 ) -> Result<bool> {
+    ensure_not_subcommand_name(&args.wasm_paths)?;
+    ensure_output_not_input(outputs, &args.wasm_paths)?;
     if args.interface_lockfile.is_some() && args.wasm_paths.len() != 1 {
         anyhow::bail!("--interface-lockfile requires exactly one candidate WASM path");
     }
