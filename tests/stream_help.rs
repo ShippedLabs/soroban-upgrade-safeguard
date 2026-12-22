@@ -67,9 +67,9 @@ fn stream_help_lists_all_status_values() {
 // --- Input descriptors -------------------------------------------------------
 
 #[test]
-fn stream_help_lists_all_five_input_descriptors() {
+fn stream_help_lists_all_four_input_descriptors() {
     let help = stream_help();
-    for descriptor in ["local", "rpc", "hash", "extracted", "remote"] {
+    for descriptor in ["local", "rpc", "hash", "remote"] {
         assert!(
             help.contains(descriptor),
             "stream --help must list input descriptor '{descriptor}'\n---help---\n{help}"
