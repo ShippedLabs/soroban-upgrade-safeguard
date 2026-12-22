@@ -1421,6 +1421,71 @@ impl RenderableReport {
         output
     }
 
+    /// GitLab Code Quality report limited to findings at or above `minimum`.
+    pub fn to_gitlab_code_quality_with_min_severity(&self, minimum: &Severity) -> String {
+        let mut view = self.clone();
+        for findings in view.findings_by_category.values_mut() {
+            findings.retain(|reported| match minimum {
+                Severity::Info => true,
+                Severity::Warning => reported.finding.severity != Severity::Info,
+                Severity::Critical => reported.finding.severity == Severity::Critical,
+            });
+        }
+        view.to_gitlab_code_quality()
+    }
+
+    /// GitLab Code Quality report: a JSON array that GitLab shows in merge
+    /// requests. Each finding keeps its rule id, and its fingerprint is a hash
+    /// of the rule, category, target and message, so it is stable across runs.
+    /// Names and messages are encoded by the JSON serializer, never spliced
+    /// into the output by hand.
+    pub fn to_gitlab_code_quality(&self) -> String {
+        use sha2::{Digest, Sha256};
+
+        let path = self
+            .provenance
+            .inputs
+            .last()
+            .map(String::as_str)
+            .unwrap_or("contract.wasm");
+        let mut entries = Vec::new();
+        for (category, findings) in &self.findings_by_category {
+            for reported in findings {
+                let finding = &reported.finding;
+                let rule = if reported.rule_id.is_empty() {
+                    category.as_str()
+                } else {
+                    reported.rule_id.as_str()
+                };
+                let target = finding.target.as_deref().unwrap_or("");
+                // A suppressed finding stays visible but cannot block the pipeline.
+                let severity = if reported.suppressed {
+                    "info"
+                } else {
+                    match finding.severity {
+                        Severity::Critical => "critical",
+                        Severity::Warning => "major",
+                        Severity::Info => "info",
+                    }
+                };
+                let mut hasher = Sha256::new();
+                hasher.update(format!("{rule}\n{category}\n{target}\n{}", finding.message));
+                entries.push(serde_json::json!({
+                    "description": format!(
+                        "[{category}] {}{}",
+                        if reported.suppressed { "(suppressed) " } else { "" },
+                        finding.message
+                    ),
+                    "check_name": rule,
+                    "fingerprint": hex::encode(hasher.finalize()),
+                    "severity": severity,
+                    "location": { "path": path, "lines": { "begin": 1 } },
+                }));
+            }
+        }
+        serde_json::to_string_pretty(&entries).unwrap_or_else(|_| "[]".to_string())
+    }
+
     /// Render the complexity delta section as plain text.
     fn complexity_delta_text(&self) -> String {
         let mut out = String::new();

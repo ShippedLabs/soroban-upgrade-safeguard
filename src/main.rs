@@ -492,6 +492,9 @@ enum RenderFormat {
     /// on the main comparison command.
     #[value(alias = "gha")]
     GithubActions,
+    /// GitLab Code Quality report (a JSON array). See docs/gitlab-code-quality.md.
+    #[value(name = "gitlab-code-quality", alias = "gitlab")]
+    GitlabCodeQuality,
 }
 
 #[derive(Parser, Debug)]
@@ -3146,6 +3149,10 @@ fn run_render(args: &RenderArgs) -> Result<()> {
                 report.to_github_actions_with_min_severity(args.min_severity.as_severity())
             )
         }
+        RenderFormat::GitlabCodeQuality => format!(
+            "{}\n",
+            report.to_gitlab_code_quality_with_min_severity(args.min_severity.as_severity())
+        ),
     };
 
     match &args.output {
