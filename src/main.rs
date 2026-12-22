@@ -5202,6 +5202,34 @@ fn ensure_output_not_input(outputs: &[OutputSpec], inputs: &[PathBuf]) -> Result
     Ok(())
 }
 
+/// Explain a positional path that is really a subcommand name, which happens
+/// when a flag is placed before the subcommand.
+fn ensure_not_subcommand_name(paths: &[PathBuf]) -> Result<()> {
+    let command = Args::command();
+    for path in paths {
+        let Some(name) = path.to_str() else {
+            continue;
+        };
+        if command.find_subcommand(name).is_none() {
+            continue;
+        }
+        let mut rest: Vec<String> = std::env::args_os()
+            .skip(1)
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        if let Some(pos) = rest.iter().position(|arg| arg == name) {
+            rest.remove(pos);
+        }
+        anyhow::bail!(
+            "'{name}' is a subcommand name, not a WASM path. Flags must come after the subcommand, \
+             for example:\n       soroban-upgrade-safeguard {name} {}\n\
+             If you meant a file named '{name}', pass it as './{name}'.",
+            rest.join(" ")
+        );
+    }
+    Ok(())
+}
+
 /// Run a single-pair comparison. Returns `Ok(true)` for a safe verdict and
 /// `Ok(false)` for an unsafe one, which the caller turns into exit code 1
 /// *after* it has written `--metrics-file`; exiting here would skip that write.
@@ -5211,6 +5239,7 @@ fn run_single(
     suppressions: &SuppressionConfig,
     progress: &dyn Fn(String),
 ) -> Result<bool> {
+    ensure_not_subcommand_name(&args.wasm_paths)?;
     ensure_output_not_input(outputs, &args.wasm_paths)?;
     if args.interface_lockfile.is_some() && args.wasm_paths.len() != 1 {
         anyhow::bail!("--interface-lockfile requires exactly one candidate WASM path");
