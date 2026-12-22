@@ -1651,6 +1651,9 @@ fn rpc_config(url: &str, headers: &[String], allow_http_local: bool) -> Result<R
 
 /// Decode one build and emit its interface as JSON, or just its hash.
 fn run_extract(args: &ExtractArgs) -> Result<()> {
+    if let (Some(input), Some(output)) = (&args.wasm, &args.output) {
+        ensure_output_is_not_input(output, input)?;
+    }
     let build = match (&args.wasm, &args.contract_id) {
         (Some(path), None) => load_wasm_input(
             path,
@@ -2505,6 +2508,9 @@ fn write_print_schema_output(path: Option<&Path>, content: &str) -> Result<()> {
 
 /// Extract one build and write its exported interface as a lockfile.
 fn run_lockfile(args: &LockfileArgs) -> Result<()> {
+    // Never replace the input build, even with --force.
+    ensure_output_is_not_input(&args.output, &args.wasm)?;
+
     // Check if the output path is a directory first, regardless of --force.
     if args.output.is_dir() {
         anyhow::bail!(
@@ -2627,6 +2633,10 @@ const LINT_EXIT_STRICT_WARNINGS: i32 = 3;
 fn run_lint(args: &LintArgs) -> Result<()> {
     if args.no_color || std::env::var_os("NO_COLOR").is_some() {
         colored::control::set_override(false);
+    }
+
+    if let (Some(input), Some(output)) = (&args.wasm, &args.output) {
+        ensure_output_is_not_input(output, input)?;
     }
 
     let build = match (&args.wasm, &args.contract_id) {
@@ -2974,10 +2984,11 @@ fn render_attestation_verification(
     ];
     if let Some(failures) = result["failures"].as_array() {
         for failure in failures {
-            lines.push(format!(
-                "Failure: {}",
-                failure["message"].as_str().unwrap_or("unknown failure")
-            ));
+            let message = failure["message"].as_str().unwrap_or("unknown failure");
+            lines.push(match failure["subject"].as_str() {
+                Some(subject) => format!("Failure: {message} (subject: {subject})"),
+                None => format!("Failure: {message}"),
+            });
         }
     }
     Ok(lines.join("\n"))
@@ -3187,10 +3198,12 @@ fn run_upgrade_report(args: &UpgradeReportArgs) -> Result<()> {
 
 /// Generate a suppression config from current findings.
 fn run_init(args: &InitArgs) -> Result<()> {
-    use std::fs;
-    use std::io::Write;
-
     let config_path = &args.output;
+
+    // Never replace an input build, even with --force.
+    for input in [&args.old, &args.new].into_iter().flatten() {
+        ensure_output_is_not_input(config_path, input)?;
+    }
 
     // Check if config already exists
     if config_path.exists() && !args.force {
@@ -3319,9 +3332,8 @@ fn run_init(args: &InitArgs) -> Result<()> {
     }
 
     // Write the file
-    let mut file = fs::File::create(config_path)?;
-    file.write_all(content.as_bytes())?;
-    file.sync_all()?;
+    write_atomically(config_path, content.as_bytes())
+        .with_context(|| format!("Failed to write config '{}'.", config_path.display()))?;
 
     println!("✅ Generated {}", config_path.display());
     println!("📝 Found {} finding(s) requiring attention", findings.len());
@@ -5881,6 +5893,24 @@ impl<'a> Drop for AtomicWriteCleanup<'a> {
             let _ = std::fs::remove_file(self.temp_path);
         }
     }
+}
+
+/// Reject an output path that resolves to the same file as an input, so a
+/// command can never replace its own input build.
+fn ensure_output_is_not_input(output: &Path, input: &Path) -> Result<()> {
+    if output == Path::new("-") || input == Path::new("-") {
+        return Ok(());
+    }
+    if let (Ok(out), Ok(inp)) = (std::fs::canonicalize(output), std::fs::canonicalize(input)) {
+        if out == inp {
+            anyhow::bail!(
+                "Output path '{}' is the same file as the input '{}'. Choose a different --output path.",
+                output.display(),
+                input.display()
+            );
+        }
+    }
+    Ok(())
 }
 
 fn write_atomically(path: &Path, content: &[u8]) -> Result<()> {
