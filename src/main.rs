@@ -3309,23 +3309,29 @@ fn run_fuzz_minimize(args: &FuzzMinimizeArgs) -> Result<()> {
         )
     })?;
 
+    // --json only changes the output format: stdout stays one JSON document
+    // and the fixture is still promoted below unless --no-promote is set.
     if args.json {
         println!("{}", serde_json::to_string_pretty(&result)?);
-        return Ok(());
+    } else {
+        eprintln!(
+            "✅ Minimized {} → {} bytes in {} steps ({} accepted).",
+            result.original_len,
+            result.minimized_len,
+            result.steps_attempted,
+            result.steps_accepted
+        );
+        eprintln!("   Failure class : {}", result.failure_class);
+        eprintln!("   SHA-256 digest: {}", result.digest);
     }
 
-    eprintln!(
-        "✅ Minimized {} → {} bytes in {} steps ({} accepted).",
-        result.original_len, result.minimized_len, result.steps_attempted, result.steps_accepted
-    );
-    eprintln!("   Failure class : {}", result.failure_class);
-    eprintln!("   SHA-256 digest: {}", result.digest);
-
     if args.no_promote {
-        use std::io::Write;
-        std::io::stdout()
-            .write_all(&result.minimized_bytes)
-            .context("Failed to write minimized bytes to stdout")?;
+        if !args.json {
+            use std::io::Write;
+            std::io::stdout()
+                .write_all(&result.minimized_bytes)
+                .context("Failed to write minimized bytes to stdout")?;
+        }
         return Ok(());
     }
 
