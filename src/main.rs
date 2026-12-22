@@ -3411,45 +3411,47 @@ fn main() -> Result<()> {
     let args = Args::parse();
     let log = DiagnosticLog::new(&args, false);
 
-    if args.clear_remote_cache {
-        let dir = args
-            .remote_cache_dir
-            .clone()
-            .unwrap_or_else(remote::default_cache_dir);
-        remote::clear_cache(&dir)
-            .with_context(|| format!("Failed to clear remote cache at '{}'", dir.display()))?;
-        log.progress(format_args!(
-            "Cleared remote artifact cache at '{}'",
-            dir.display()
-        ));
-        return Ok(());
-    }
+    if args.clear_remote_cache || args.clear_oci_cache || args.clear_metadata_cache {
+        let mut failed = false;
+        let mut report_clear = |label: &str, dir: &Path, result: std::io::Result<()>| {
+            match result {
+                Ok(()) => log.progress(format_args!("Cleared {label} at '{}'", dir.display())),
+                Err(err) => {
+                    eprintln!("error: Failed to clear {label} at '{}': {err}", dir.display());
+                    failed = true;
+                }
+            }
+        };
 
-    if args.clear_oci_cache {
-        let dir = args
-            .oci_cache_dir
-            .clone()
-            .unwrap_or_else(oci::default_cache_dir);
-        oci::clear_cache(&dir)
-            .with_context(|| format!("Failed to clear OCI cache at '{}'", dir.display()))?;
-        log.progress(format_args!(
-            "Cleared OCI artifact cache at '{}'",
-            dir.display()
-        ));
-        return Ok(());
-    }
+        if args.clear_remote_cache {
+            let dir = args
+                .remote_cache_dir
+                .clone()
+                .unwrap_or_else(remote::default_cache_dir);
+            report_clear("remote artifact cache", &dir, remote::clear_cache(&dir));
+        }
+        if args.clear_oci_cache {
+            let dir = args
+                .oci_cache_dir
+                .clone()
+                .unwrap_or_else(oci::default_cache_dir);
+            report_clear("OCI artifact cache", &dir, oci::clear_cache(&dir));
+        }
+        if args.clear_metadata_cache {
+            let dir = args
+                .metadata_cache_dir
+                .clone()
+                .unwrap_or_else(soroban_upgrade_safeguard::metadata_cache::default_cache_dir);
+            report_clear(
+                "parsed-metadata cache",
+                &dir,
+                soroban_upgrade_safeguard::metadata_cache::clear_cache(&dir),
+            );
+        }
 
-    if args.clear_metadata_cache {
-        let dir = args
-            .metadata_cache_dir
-            .clone()
-            .unwrap_or_else(soroban_upgrade_safeguard::metadata_cache::default_cache_dir);
-        soroban_upgrade_safeguard::metadata_cache::clear_cache(&dir)
-            .with_context(|| format!("Failed to clear metadata cache at '{}'", dir.display()))?;
-        log.progress(format_args!(
-            "Cleared parsed-metadata cache at '{}'",
-            dir.display()
-        ));
+        if failed {
+            anyhow::bail!("One or more requested caches could not be cleared");
+        }
         return Ok(());
     }
 
