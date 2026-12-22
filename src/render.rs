@@ -274,7 +274,12 @@ pub const MIN_TEXT_WIDTH: usize = 20;
 /// needs a Unicode East-Asian-width table, which is more machinery than a
 /// line-wrapping nicety for finding messages (overwhelmingly ASCII) justifies.
 fn wrap_with_prefix(prefix: &str, message: &str, width: usize) -> String {
-    let indent_width = prefix.chars().count();
+    wrap_with_hanging(prefix, prefix.chars().count(), message, width)
+}
+
+/// Like [`wrap_with_prefix`], but continuation lines are indented by
+/// `indent_width` columns instead of the width of `prefix`.
+fn wrap_with_hanging(prefix: &str, indent_width: usize, message: &str, width: usize) -> String {
     let indent = " ".repeat(indent_width);
     // When the prefix alone doesn't leave room to wrap meaningfully, don't
     // try — one long line beats a "line" per word.
@@ -576,7 +581,7 @@ impl RenderableReport {
             };
             output.push_str(&format!("  - {:<18} {}\n", label, status_str));
         }
-        output.push_str(&self.directional_call_abi_text());
+        output.push_str(&self.directional_call_abi_text(width));
         output.push('\n');
 
         let crit_str = if self.counts.critical > 0 {
@@ -997,7 +1002,7 @@ impl RenderableReport {
         output.push('\n');
     }
 
-    fn append_finding_markdown(&self, output: &mut String, reported: &ReportedFinding) {
+    fn append_finding_markdown(&self, output: &mut String, reported: &ReportedFinding, explain: bool) {
         let finding = &reported.finding;
 
         if reported.suppressed {
@@ -1049,9 +1054,17 @@ impl RenderableReport {
                 }
             }
         }
+        if explain {
+            if let Some(remediation) = &reported.remediation {
+                output.push_str(&format!(
+                    "  - ↳ guidance: {}\n",
+                    markdown_escape_text(remediation)
+                ));
+            }
+        }
     }
 
-    fn append_unclassified_markdown(&self, output: &mut String) {
+    fn append_unclassified_markdown(&self, output: &mut String, explain: bool) {
         let unclassified = self.unclassified_findings();
         if unclassified.is_empty() {
             return;
@@ -1066,15 +1079,21 @@ impl RenderableReport {
                     markdown_escape_text(&reported.finding.category)
                 ));
             }
-            self.append_finding_markdown(output, reported);
+            self.append_finding_markdown(output, reported, explain);
         }
         output.push('\n');
     }
 
     /// Filter displayed findings while retaining the original counts and verdict.
     pub fn to_markdown_with_min_severity(&self, minimum: &Severity) -> String {
+        self.to_markdown_explained(minimum, false)
+    }
+
+    /// Like [`Self::to_markdown_with_min_severity`], and adds the remediation
+    /// guidance under each finding when `explain` is set.
+    pub fn to_markdown_explained(&self, minimum: &Severity, explain: bool) -> String {
         if *minimum == Severity::Info {
-            return self.to_markdown();
+            return self.to_markdown_with_explain(explain);
         }
         let mut view = self.clone();
         let visible = |finding: &ReportedFinding| match minimum {
@@ -1088,10 +1107,14 @@ impl RenderableReport {
         for findings in view.findings_by_axis.values_mut() {
             findings.retain(&visible);
         }
-        view.to_markdown()
+        view.to_markdown_with_explain(explain)
     }
 
     pub fn to_markdown(&self) -> String {
+        self.to_markdown_with_explain(false)
+    }
+
+    fn to_markdown_with_explain(&self, explain: bool) -> String {
         let mut output = String::new();
         output.push_str("# Soroban Upgrade Safety Report\n\n");
 
@@ -1211,12 +1234,12 @@ impl RenderableReport {
                         markdown_escape_text(&finding.category)
                     ));
                 }
-                self.append_finding_markdown(&mut output, reported);
+                self.append_finding_markdown(&mut output, reported, explain);
             }
             output.push('\n');
         }
 
-        self.append_unclassified_markdown(&mut output);
+        self.append_unclassified_markdown(&mut output, explain);
 
         if !self.is_safe {
             output.push_str("### ⚠️ Action Required\n\n");
@@ -1485,7 +1508,7 @@ impl RenderableReport {
         out
     }
 
-    fn directional_call_abi_text(&self) -> String {
+    fn directional_call_abi_text(&self, width: Option<usize>) -> String {
         let mut out = String::from("\nDirectional Call ABI:\n");
         for verdict in [
             &self.call_abi.old_client_to_new_contract,
@@ -1509,7 +1532,11 @@ impl RenderableReport {
                 }
             ));
             for br in verdict.breaks.iter().take(8) {
-                out.push_str(&format!("      {}: {}\n", br.path, br.reason));
+                let detail = format!("{}: {}", br.path, br.reason);
+                match width {
+                    Some(w) => out.push_str(&format!("{}\n", wrap_with_hanging("      ", 8, &detail, w))),
+                    None => out.push_str(&format!("      {detail}\n")),
+                }
             }
         }
         out
