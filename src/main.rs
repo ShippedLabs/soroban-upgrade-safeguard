@@ -2743,6 +2743,9 @@ fn run_verify_attestation(args: &VerifyAttestationArgs) -> Result<()> {
         let (id, path) = item
             .split_once('=')
             .ok_or_else(|| anyhow::anyhow!("--trusted-key must use ID=PATH"))?;
+        if trusted.contains_key(id) {
+            anyhow::bail!("--trusted-key identity '{id}' was given more than once.");
+        }
         trusted.insert(
             id.to_string(),
             std::fs::read(path).with_context(|| format!("Failed to read trusted key '{id}'."))?,
