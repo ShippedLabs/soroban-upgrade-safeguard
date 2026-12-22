@@ -1188,6 +1188,10 @@ struct StreamArgs {
     /// specific resolved one. See the top-level flag of the same name.
     #[arg(long, conflicts_with = "no_config")]
     search_parent_config: bool,
+    /// Exit non-zero if any job was unsafe, failed, a duplicate or malformed.
+    /// Every result is still written first.
+    #[arg(long)]
+    fail_on_unsafe: bool,
 }
 
 /// `extract`: decode one build and emit its interface.
@@ -1825,6 +1829,36 @@ fn wrap_with_prefix(prefix: &str, text: &str, width: usize) -> String {
     out
 }
 
+/// The recognized category closest to `input`, ignoring case, spaces and
+/// punctuation, or `None` when nothing is near enough to suggest.
+fn closest_category_name(input: &str) -> Option<String> {
+    fn normalize(s: &str) -> Vec<char> {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(|c| c.to_lowercase())
+            .collect()
+    }
+    fn distance(a: &[char], b: &[char]) -> usize {
+        let mut prev: Vec<usize> = (0..=b.len()).collect();
+        for (i, ca) in a.iter().enumerate() {
+            let mut cur = vec![i + 1];
+            for (j, cb) in b.iter().enumerate() {
+                let cost = usize::from(ca != cb);
+                cur.push((prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1));
+            }
+            prev = cur;
+        }
+        prev[b.len()]
+    }
+    let wanted = normalize(input);
+    category::FindingCategory::all()
+        .iter()
+        .map(|cat| (distance(&wanted, &normalize(cat.as_str())), cat.as_str()))
+        .min_by_key(|&(d, _)| d)
+        .filter(|&(d, _)| d <= (wanted.len() / 3).max(1))
+        .map(|(_, name)| name.to_string())
+}
+
 /// `categories`: list every finding category with its default severity and
 /// remediation guidance, in `--format` `text`, `json`, or `markdown`. All formats are
 /// generated from [`category::FindingCategory::all()`] — the single source of
@@ -1865,10 +1899,15 @@ fn run_categories(args: &CategoriesArgs) -> Result<()> {
                 return write_categories_output(args.output.as_deref(), &content);
             }
             None => {
+                let hint = match closest_category_name(category_name) {
+                    Some(name) => format!("Did you mean '{name}'?\n"),
+                    None => String::new(),
+                };
                 anyhow::bail!(
-                    "Unknown category: '{}'\n\
+                    "Unknown category: '{}'\n{}\
                      Run `categories` without --category to see the full list of recognized categories.",
-                    category_name
+                    category_name,
+                    hint
                 );
             }
         }
@@ -2786,6 +2825,11 @@ fn run_attest(args: &AttestArgs) -> Result<()> {
     let signer = Ed25519Signer::from_pkcs8(&args.key_id, &key).map_err(|e| anyhow::anyhow!(e))?;
     let envelope = sign_statement(&statement, &signer).map_err(|e| anyhow::anyhow!(e))?;
     write_atomically(&args.output, &serde_json::to_vec_pretty(&envelope)?)?;
+    eprintln!(
+        "Attestation written to {} (key id: {})",
+        args.output.display(),
+        args.key_id
+    );
     Ok(())
 }
 
@@ -2982,7 +3026,11 @@ fn run_stream(args: &StreamArgs) -> Result<()> {
 
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
-    jsonl::run_streaming(stdin.lock(), stdout.lock(), &config)
+    let unhealthy = jsonl::run_streaming_counted(stdin.lock(), stdout.lock(), &config)?;
+    if args.fail_on_unsafe && unhealthy > 0 {
+        anyhow::bail!("{unhealthy} stream job(s) were unsafe, failed, duplicate or malformed");
+    }
+    Ok(())
 }
 
 /// Re-render a stored JSON report as text or Markdown.
@@ -5973,7 +6021,18 @@ fn run_watch_mode(
     })();
 
     if let Some(path) = status_path {
-        let status = soroban_upgrade_safeguard::watch_status::WatchStatus::starting(0).shutdown();
+        let mut status =
+            soroban_upgrade_safeguard::watch_status::WatchStatus::starting(0).shutdown();
+        // Keep the last cycle number and verdict from the document on disk, so
+        // a supervisor reading the shutdown document can still see them.
+        let previous = std::fs::read_to_string(path).ok().and_then(|text| {
+            serde_json::from_str::<soroban_upgrade_safeguard::watch_status::WatchStatus>(&text)
+                .ok()
+        });
+        if let Some(previous) = previous {
+            status.cycle = previous.cycle;
+            status.is_safe = previous.is_safe;
+        }
         if let Err(e) = status.write_to(path) {
             eprintln!(
                 "Warning: failed to write watch status file {}: {e}",

@@ -61,10 +61,10 @@ The document is JSON, pretty-printed, with snake_case field names:
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `state` | string | One of `running`, `completed`, `error`, `shutting_down`. |
-| `cycle` | integer | 1-based number of the comparison cycle this status describes. Starts at 1 and increments once per cycle. The `shutting_down` document is the exception — see [The shutdown document](#the-shutdown-document). |
+| `cycle` | integer | 1-based number of the comparison cycle this status describes. Starts at 1 and increments once per cycle. The `shutting_down` document keeps the number of the last cycle — see [The shutdown document](#the-shutdown-document). |
 | `started_at` | integer | Unix time in seconds (UTC) when the cycle started. Also reset on the `shutting_down` document. |
 | `finished_at` | integer or `null` | Unix time in seconds (UTC) when the cycle finished. `null` while `state` is `running`. |
-| `is_safe` | boolean or `null` | The cycle's verdict. `null` until the cycle reaches `completed`; also `null` on error. |
+| `is_safe` | boolean or `null` | The cycle's verdict. `null` until the cycle reaches `completed`; also `null` on error. The `shutting_down` document keeps the last verdict. |
 | `error` | string or `null` | A short, top-level failure reason when `state` is `error`. `null` otherwise. |
 
 `state` values:
@@ -143,16 +143,16 @@ log — never the findings from the failed comparison. See
 is deliberate.
 
 And when the watch process is asked to stop, the final document records that
-transition without a verdict. Note that it describes the *shutdown*, not the last
-cycle, so `started_at` is the moment of the stop request and `cycle` is `0`:
+transition and keeps the last completed cycle number and verdict from the
+previous document. `started_at` is the moment of the stop request:
 
 ```json
 {
   "state": "shutting_down",
-  "cycle": 0,
+  "cycle": 3,
   "started_at": 1737232209,
   "finished_at": 1737232209,
-  "is_safe": null,
+  "is_safe": true,
   "error": null
 }
 ```
@@ -166,17 +166,11 @@ knowing before you write a poller against it:
 - **`started_at` is the stop time, not the last cycle's start.** It is stamped
   the moment the shutdown transition is written, so it is equal to — or within a
   second of — `finished_at`. Do not read it as "when the work began."
-- **`cycle` is `0` in single-pair and directory mode, but the real count in batch
-  mode.** A single-pair or `--old-dir`/`--new-dir` run cannot see the live cycle
-  counter at shutdown and writes `0`; a `--manifest` (batch) run preserves the
-  actual count. This is a known inconsistency between the two loops, so treat
-  `cycle` as meaningful only while `state` is `running`, `completed`, or `error`.
-  If you need a reliable cycle count across modes, read it from the last
-  `completed` or `error` document before the process exits.
-
-Because the last verdict is not carried over either, a supervisor that needs the
-final verdict must capture it from the preceding `completed` document rather than
-expecting the shutdown document to repeat it.
+- **`cycle` and `is_safe` are carried over from the last document.** A
+  single-pair or `--old-dir`/`--new-dir` run reads the previous status file at
+  shutdown and keeps its cycle number and verdict. If that document was an
+  `error`, `is_safe` stays `null`. If no earlier document could be read,
+  `cycle` is `0`.
 
 ### When `shutting_down` is written
 

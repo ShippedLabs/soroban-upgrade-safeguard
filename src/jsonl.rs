@@ -234,9 +234,21 @@ impl Default for StreamConfig {
 /// diagnostic messages are written to `stderr`.
 pub fn run_streaming<R: Read, W: Write>(
     reader: R,
-    mut writer: W,
+    writer: W,
     config: &StreamConfig,
 ) -> Result<()> {
+    run_streaming_counted(reader, writer, config).map(|_| ())
+}
+
+/// Like [`run_streaming`], and returns how many results were not a clean
+/// pass: a job that failed, was a duplicate or malformed, or reported
+/// `is_safe: false`.
+pub fn run_streaming_counted<R: Read, W: Write>(
+    reader: R,
+    mut writer: W,
+    config: &StreamConfig,
+) -> Result<u64> {
+    let mut unhealthy = 0u64;
     let buf_reader = BufReader::new(reader);
     let (job_tx, job_rx) = mpsc::channel::<StreamJobMessage>();
     let (result_tx, result_rx) = mpsc::channel::<IndexedResult>();
@@ -335,7 +347,7 @@ pub fn run_streaming<R: Read, W: Write>(
                 if output_order == OutputOrder::InputOrder {
                     pending_order.push(Some(result));
                 } else {
-                    write_result(&mut writer, &result)?;
+                    write_result(&mut writer, &result, &mut unhealthy)?;
                 }
                 continue;
             }
@@ -357,7 +369,7 @@ pub fn run_streaming<R: Read, W: Write>(
             if output_order == OutputOrder::InputOrder {
                 pending_order.push(Some(result));
             } else {
-                write_result(&mut writer, &result)?;
+                write_result(&mut writer, &result, &mut unhealthy)?;
             }
             continue;
         }
@@ -375,7 +387,7 @@ pub fn run_streaming<R: Read, W: Write>(
             if output_order == OutputOrder::InputOrder {
                 pending_order.push(Some(result));
             } else {
-                write_result(&mut writer, &result)?;
+                write_result(&mut writer, &result, &mut unhealthy)?;
             }
             continue;
         }
@@ -433,13 +445,13 @@ pub fn run_streaming<R: Read, W: Write>(
         // Write everything in order.
         for slot in pending_order.iter_mut() {
             if let Some(result) = slot.take() {
-                write_result(&mut writer, &result)?;
+                write_result(&mut writer, &result, &mut unhealthy)?;
             }
         }
     } else {
         // Drain remaining results (workers may still be finishing).
         for result in result_rx {
-            write_result(&mut writer, &result.into_inner())?;
+            write_result(&mut writer, &result.into_inner(), &mut unhealthy)?;
         }
     }
 
@@ -448,7 +460,7 @@ pub fn run_streaming<R: Read, W: Write>(
         let _ = handle.join();
     }
 
-    Ok(())
+    Ok(unhealthy)
 }
 
 // ── Internal types ───────────────────────────────────────────────────────────
@@ -732,7 +744,20 @@ fn resolve_input(
 // ── Output helpers ───────────────────────────────────────────────────────────
 
 /// Write a single result as one JSON line to the writer.
-fn write_result(writer: &mut impl Write, result: &StreamingResult) -> Result<()> {
+fn write_result(
+    writer: &mut impl Write,
+    result: &StreamingResult,
+    unhealthy: &mut u64,
+) -> Result<()> {
+    let reported_unsafe = result
+        .report
+        .as_ref()
+        .and_then(|report| report.get("is_safe"))
+        .and_then(|value| value.as_bool())
+        == Some(false);
+    if result.status != JobStatus::Success || reported_unsafe {
+        *unhealthy += 1;
+    }
     let mut line = serde_json::to_string(result).context("Failed to serialize streaming result")?;
     line.push('\n');
     writer

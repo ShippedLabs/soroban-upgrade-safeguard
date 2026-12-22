@@ -118,6 +118,10 @@ echo '{"schema_version":1,"id":"job-1","old":{"local":"v1.wasm"},"new":{"local":
 `--strict`, `--config`, …), not the job/result JSON shape — that's defined
 here instead.
 
+By default `stream` exits 0 even when jobs fail or report `is_safe: false`.
+Pass `--fail-on-unsafe` to exit non-zero if any job was unsafe, failed, a
+duplicate or malformed. Every result is still written first.
+
 #### Job shape (`schema_version: 1`)
 
 ```json
