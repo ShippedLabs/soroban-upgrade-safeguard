@@ -1043,7 +1043,8 @@ enum Command {
 /// - `3`: only warning/info findings, but `--strict` was passed.
 #[derive(ClapArgs, Debug)]
 struct LintArgs {
-    /// WASM file to decode. Omit when using --contract-id/--rpc-url.
+    /// WASM file to decode, or `-` to read it from stdin. Omit when using
+    /// --contract-id/--rpc-url.
     #[arg(value_name = "WASM")]
     wasm: Option<PathBuf>,
 
