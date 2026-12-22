@@ -76,6 +76,10 @@ rest of the module is still profiled.
 
 ## Configuring budgets
 
+> **Note:** the command line does not read `[[complexity_budget]]` yet. The
+> tables pass `--validate-config`, but a run does not enforce them and prints a
+> warning saying so.
+
 Add `[[complexity_budget]]` tables to `.safeguard.toml`. Each entry constrains
 one metric and requires at least one of `limit` (absolute ceiling on the new
 build's value) or `pct_limit` (maximum allowed percentage increase).
@@ -110,8 +114,8 @@ label — `arithmetic`, `control`, `calls`, `memory`, `comparison`, `conversion`
 ### Precedence
 
 Complexity violations **always gate `is_safe`**, independent of `--strict` and
-the axis gate policy. A budget is an explicit opt-in; once configured it is
-always enforced. There is no way to suppress a complexity violation with a
+the axis gate policy. A budget is an explicit opt-in; wherever one is applied it
+always gates `is_safe`. There is no way to suppress a complexity violation with a
 `[[suppress]]` entry — suppressions cover interface-compatibility findings only.
 
 ### Calibration guidance

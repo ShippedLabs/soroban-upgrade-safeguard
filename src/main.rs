@@ -217,6 +217,13 @@ fn resolve_ancestor_config(enabled: bool) -> Result<Option<PathBuf>> {
     }
 }
 
+/// Warn on stderr about config settings that are accepted but not applied.
+fn warn_unapplied_settings(path: &Path) {
+    for note in SuppressionConfig::unapplied_settings(path) {
+        eprintln!("Warning: {}: {note}", path.display());
+    }
+}
+
 /// Resolve and load the suppression config: `--config` wins, then the
 /// `SOROBAN_SAFEGUARD_CONFIG` environment variable, then the auto-discovered
 /// `.safeguard.toml` in the current directory, then (with
@@ -236,14 +243,17 @@ fn load_suppressions(
     }
     if let Some(path) = cli_config {
         let config = SuppressionConfig::load_from_path(path)?;
+        warn_unapplied_settings(path);
         return Ok((config, Some((path.to_path_buf(), ConfigSource::Cli))));
     }
     if let Some(env_path) = std::env::var_os(CONFIG_PATH_ENV_VAR) {
         let path = PathBuf::from(env_path);
         let config = SuppressionConfig::load_from_path(&path)?;
+        warn_unapplied_settings(&path);
         return Ok((config, Some((path, ConfigSource::Env))));
     }
     if let Some(config) = SuppressionConfig::load_optional(Path::new(DEFAULT_CONFIG_FILE))? {
+        warn_unapplied_settings(Path::new(DEFAULT_CONFIG_FILE));
         return Ok((
             config,
             Some((
@@ -254,6 +264,7 @@ fn load_suppressions(
     }
     if let Some(path) = resolve_ancestor_config(search_parent_config)? {
         let config = SuppressionConfig::load_from_path(&path)?;
+        warn_unapplied_settings(&path);
         return Ok((config, Some((path, ConfigSource::AncestorSearch))));
     }
     Ok((SuppressionConfig::default(), None))
@@ -656,10 +667,10 @@ struct Args {
     #[arg(short = 'v', long, action = clap::ArgAction::Count)]
     verbose: u8,
 
-    /// Control when ANSI color is used. --no-color overrides this option.
-    /// Values are accepted in any case, like --format.
-    #[arg(long, value_enum, ignore_case = true, default_value_t = ColorMode::Auto)]
-    color: ColorMode,
+    /// Control when ANSI color is used (default: auto). --no-color overrides
+    /// this option. Values are accepted in any case, like --format.
+    #[arg(long, value_enum, ignore_case = true)]
+    color: Option<ColorMode>,
 
     /// Allow HTTP connections for RPC when the host is a loopback address
     /// (`localhost`, `127.0.0.1`, or `::1`). Without this flag, and for
@@ -1032,7 +1043,8 @@ enum Command {
 /// - `3`: only warning/info findings, but `--strict` was passed.
 #[derive(ClapArgs, Debug)]
 struct LintArgs {
-    /// WASM file to decode. Omit when using --contract-id/--rpc-url.
+    /// WASM file to decode, or `-` to read it from stdin. Omit when using
+    /// --contract-id/--rpc-url.
     #[arg(value_name = "WASM")]
     wasm: Option<PathBuf>,
 
@@ -3550,12 +3562,12 @@ fn main() -> Result<()> {
 
     if should_disable_color(
         args.no_color || args.plain,
-        args.color,
+        args.color.unwrap_or_default(),
         std::env::var_os("NO_COLOR").is_some(),
         std::io::stdout().is_terminal(),
     ) {
         colored::control::set_override(false);
-    } else if args.color == ColorMode::Always {
+    } else if args.color == Some(ColorMode::Always) {
         colored::control::set_override(true);
     }
 
@@ -6770,6 +6782,7 @@ fn validate_suppression_config(path: &Path) -> Result<()> {
     };
 
     println!("  Parsed {} rule(s).", config.rules.len());
+    warn_unapplied_settings(path);
 
     let validation = config.validate();
     if schema_valid && validation.is_valid() {
@@ -6872,7 +6885,10 @@ fn run_show_config(args: &Args) -> Result<()> {
     );
     output.insert(
         "color".to_string(),
-        setting(format!("{:?}", args.color).to_lowercase(), "cli or default"),
+        setting(
+            format!("{:?}", args.color.unwrap_or_default()).to_lowercase(),
+            if args.color.is_some() { "cli" } else { "default" },
+        ),
     );
     output.insert(
         "ascii".to_string(),

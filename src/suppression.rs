@@ -478,6 +478,9 @@ fn missing_required_reasons(
         .collect()
 }
 
+/// Top-level keys the config schema accepts but a CLI run never applies.
+const UNAPPLIED_KEYS: &[&str] = &["format", "explain", "strict", "no_color"];
+
 impl SuppressionConfig {
     /// Parse a config from a TOML string.
     ///
@@ -560,6 +563,29 @@ impl SuppressionConfig {
         } else {
             Ok(None)
         }
+    }
+
+    /// Settings in a config file that validate but have no effect on a run.
+    /// Callers warn about these instead of silently ignoring them.
+    pub fn unapplied_settings(path: &Path) -> Vec<String> {
+        let Ok(raw) = fs::read_to_string(path) else {
+            return Vec::new();
+        };
+        let contents = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+        let Ok(table) = contents.parse::<toml::Table>() else {
+            return Vec::new();
+        };
+        let mut notes: Vec<String> = UNAPPLIED_KEYS
+            .iter()
+            .filter(|key| table.contains_key(**key))
+            .map(|key| {
+                format!("'{key}' is accepted by the schema but not applied; use the command-line option instead")
+            })
+            .collect();
+        if table.contains_key("complexity_budget") {
+            notes.push("[[complexity_budget]] is not enforced by the CLI; its entries are ignored".to_string());
+        }
+        notes
     }
 
     /// Return the first rule that matches `finding`, if any.
