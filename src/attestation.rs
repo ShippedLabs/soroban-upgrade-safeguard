@@ -383,6 +383,17 @@ pub fn verify_signatures(
             });
             continue;
         };
+        if public_key.len() != 32 {
+            failures.push(VerificationFailure {
+                kind: VerificationFailureKind::InvalidSignature,
+                subject: Some(signature.keyid.clone()),
+                message: format!(
+                    "trusted key must be a raw 32-byte Ed25519 public key, but it is {} bytes (a DER or PEM encoded key is not accepted)",
+                    public_key.len()
+                ),
+            });
+            continue;
+        }
         let signature_bytes = match BASE64.decode(&signature.sig) {
             Ok(value) => value,
             Err(_) => {

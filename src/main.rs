@@ -2412,6 +2412,14 @@ fn run_print_schema(args: &PrintSchemaArgs) -> Result<()> {
         args.format
     };
 
+    if format == PrintSchemaFormat::Completion
+        && matches!(target, SchemaTarget::Report | SchemaTarget::ImpactGraph)
+    {
+        anyhow::bail!(
+            "--completion is only available with --config or --manifest; the report and impact-graph targets have no completion catalog."
+        );
+    }
+
     let content = match (target, format) {
         (SchemaTarget::Report, PrintSchemaFormat::Markdown) => {
             "# Report JSON Schema\n\nRun `print-schema` without flags to print the Draft-07 JSON Schema.\n".to_string()
@@ -2557,11 +2565,12 @@ fn run_lockfile(args: &LockfileArgs) -> Result<()> {
             )
         })?;
     }
+    let existed = args.output.exists();
     write_atomically(&args.output, &contents)
         .with_context(|| format!("Failed to write lockfile '{}'.", args.output.display()))?;
     println!(
         "{} {} ({})",
-        if args.force { "Updated" } else { "Generated" },
+        if existed { "Updated" } else { "Generated" },
         args.output.display(),
         contract_spec.interface_hash()
     );
@@ -3171,7 +3180,9 @@ fn run_upgrade_report(args: &UpgradeReportArgs) -> Result<()> {
 
     match &args.output {
         Some(path) => {
-            write_atomically(path, json.as_bytes()).with_context(|| {
+            let mut bytes = json.clone().into_bytes();
+            bytes.push(b'\n');
+            write_atomically(path, &bytes).with_context(|| {
                 format!("Failed to write upgraded report to '{}'", path.display())
             })?;
         }
