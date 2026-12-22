@@ -3619,6 +3619,15 @@ fn main() -> Result<()> {
     if args.interface_lockfile.is_some() && is_batch {
         anyhow::bail!("Cannot use --interface-lockfile with batch mode");
     }
+    if is_batch
+        && (args.lineage_store.is_some()
+            || args.record_version.is_some()
+            || args.retire_version.is_some())
+    {
+        anyhow::bail!(
+            "Cannot use --lineage-store, --record-version or --retire-version with batch mode (--manifest or --old-dir/--new-dir)"
+        );
+    }
     if args.interface_lockfile.is_some() && args.contract_id.is_some() {
         anyhow::bail!("Cannot use --interface-lockfile with --contract-id; the lockfile supplies the baseline");
     }
