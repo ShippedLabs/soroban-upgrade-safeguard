@@ -40,6 +40,11 @@ pub mod capability;
 mod capability;
 
 #[cfg(feature = "unstable")]
+pub mod canonical;
+#[cfg(not(feature = "unstable"))]
+mod canonical;
+
+#[cfg(feature = "unstable")]
 pub mod category;
 #[cfg(not(feature = "unstable"))]
 mod category;

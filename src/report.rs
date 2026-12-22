@@ -1277,6 +1277,10 @@ pub struct AnalysisScope {
     /// Spec areas left out of the comparison by `--scope`. Empty for a full run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excluded_areas: Vec<String>,
+    /// Section-layout check results (`--canonical`), kept apart from upgrade
+    /// findings. Empty when the check did not run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub canonical: Vec<crate::canonical::CanonicalReport>,
 }
 
 impl AnalysisScope {
@@ -1300,6 +1304,21 @@ impl AnalysisScope {
         } else {
             parts.join(", ")
         };
+        if !self.canonical.is_empty() {
+            let results = self
+                .canonical
+                .iter()
+                .map(|c| match c.issues.len() {
+                    0 => format!("{} ok", c.build),
+                    n => format!("{} {n} issue(s)", c.build),
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            line.push_str(&format!(
+                "; WASM layout check ({}): {results}",
+                self.canonical[0].mode
+            ));
+        }
         if !self.excluded_areas.is_empty() {
             line.push_str(&format!(
                 " (scoped run, NOT a full check; excluded: {})",

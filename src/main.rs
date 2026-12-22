@@ -17,8 +17,7 @@ use soroban_upgrade_safeguard::{
         InTotoSubject, SafeguardPredicateV1, VerificationFailure, VerificationFailureKind,
         VerificationPolicy,
     },
-    capability,
-    category,
+    canonical, capability, category,
     color::{should_disable_color, ColorMode},
     diff,
     limits::ResourcePolicy,
@@ -291,6 +290,28 @@ impl ScopeArg {
             Self::Types => diff::SpecArea::Types,
             Self::Events => diff::SpecArea::Events,
             Self::Environment => diff::SpecArea::Environment,
+        }
+    }
+}
+
+/// WASM section-layout check modes selectable with `--canonical`.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq, Default)]
+enum CanonicalArg {
+    /// Do not check the layout (default).
+    #[default]
+    Off,
+    /// Report every anomaly; fail only on structural ones.
+    Compat,
+    /// Fail on any anomaly, including harmless compiler variation.
+    Strict,
+}
+
+impl CanonicalArg {
+    fn mode(self) -> canonical::CanonicalMode {
+        match self {
+            Self::Off => canonical::CanonicalMode::Off,
+            Self::Compat => canonical::CanonicalMode::Compat,
+            Self::Strict => canonical::CanonicalMode::Strict,
         }
     }
 }
@@ -587,6 +608,15 @@ struct Args {
     /// result is informational and does not change the verdict or exit code.
     #[arg(long, value_name = "PROTOCOL|NETWORK")]
     target: Option<String>,
+
+    /// Check each module's WASM section layout before spec analysis: off
+    /// (default), compat (fail only on structural anomalies such as
+    /// out-of-order or repeated standard sections and conflicting duplicate
+    /// metadata sections), or strict (fail on any anomaly, including identical
+    /// duplicate custom sections). Results are reported in the analysis scope,
+    /// separate from upgrade findings.
+    #[arg(long, value_enum, default_value = "off")]
+    canonical: CanonicalArg,
 
     /// Output specification(s) in FORMAT:PATH format (e.g. json:report.json),
     /// or a bare path whose format comes from --format. Can be repeated.
@@ -4518,6 +4548,7 @@ fn compare_batch_pair(
                             contract: Some(contract_name.as_str()),
                             scope: diff::SpecScope::all(),
                             target: None,
+                            canonical: canonical::CanonicalMode::Off,
                             complexity_budget: None,
                         },
                         progress,
@@ -5644,13 +5675,10 @@ fn run_single(
                     lineage_store: store_opt.as_ref(),
                     contract: contract_name.as_deref(),
                     scope: diff::SpecScope::only(
-                        &args
-                            .scope
-                            .iter()
-                            .map(|a| a.area())
-                            .collect::<Vec<_>>(),
+                        &args.scope.iter().map(|a| a.area()).collect::<Vec<_>>(),
                     ),
                     target: target_selection.as_ref(),
+                    canonical: args.canonical.mode(),
                     complexity_budget: None,
                 },
                 progress,
@@ -6505,6 +6533,8 @@ struct ContractComparison<'a> {
     scope: diff::SpecScope,
     /// Deployment target to validate each build against.
     target: Option<&'a capability::TargetSelection>,
+    /// How strictly to check the WASM section layout.
+    canonical: canonical::CanonicalMode,
     /// Complexity budgets for the WASM code section. `None` skips profiling.
     complexity_budget:
         Option<&'a soroban_upgrade_safeguard::wasm_complexity::ComplexityBudgetConfig>,
@@ -6572,8 +6602,31 @@ fn compare_contracts(
         contract,
         scope,
         target,
+        canonical,
         complexity_budget,
     } = comparison;
+    // Layout check runs before any spec analysis. Strict fails on any anomaly,
+    // compat only on structural ones; results are kept out of the findings.
+    let mut canonical_reports = Vec::new();
+    if *canonical != canonical::CanonicalMode::Off {
+        for (label, bytes) in [("old", *old_bytes), ("new", *new_bytes)] {
+            let layout = canonical::check_layout(label, bytes, *canonical);
+            if !layout.passes() {
+                let details = layout
+                    .issues
+                    .iter()
+                    .map(|i| format!("  - [{}] {} (offset {})", i.rule, i.message, i.byte_offset))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                anyhow::bail!(
+                    "The {label} WASM layout is not canonical ({} mode):\n{details}",
+                    layout.mode
+                );
+            }
+            canonical_reports.push(layout);
+        }
+    }
+
     log.sections("Old", old_bytes);
     log.sections("New", new_bytes);
     let parse_start = std::time::Instant::now();
@@ -6674,6 +6727,7 @@ fn compare_contracts(
     report.scope.exported_interface = true;
     report.scope.env_metadata = old_meta.env_meta.is_some() || new_meta.env_meta.is_some();
     report.scope.excluded_areas = scope.excluded().into_iter().map(String::from).collect();
+    report.scope.canonical = canonical_reports;
 
     if let Some(target) = target {
         report = report.with_target_validation(capability::TargetValidation {

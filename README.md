@@ -1580,6 +1580,37 @@ version are recorded in the report provenance (`provenance.target` in JSON).
 Target validation is informational: it does not change the verdict or exit code,
 and without `--target` the default behavior is unchanged.
 
+### Canonical WASM layout check
+
+Use `--canonical compat|strict` to check each module's top-level section layout
+before spec analysis. The default, `off`, skips the check and changes nothing.
+
+```bash
+soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm --canonical strict
+```
+
+The check reads only section headers and hashes custom-section contents; it
+stops after the same entry limit used elsewhere (100,000 sections) and never
+decodes section payloads. Rules:
+
+| Rule                         | Class      | Meaning                                                                                              |
+| ---------------------------- | ---------- | ---------------------------------------------------------------------------------------------------- |
+| `section-order`              | structural | A standard section appears out of canonical order (tag before global, data count before code).       |
+| `duplicate-standard-section` | structural | A standard section appears more than once.                                                           |
+| `unknown-section-id`         | structural | A section id that is neither standard nor custom.                                                    |
+| `section-header`             | structural | A section header is malformed or runs past the end of the module.                                    |
+| `conflicting-custom-section` | structural | A metadata custom section (`name`, `contractenvmetav0`, `contractspecv0`, `contractmetav0`, `sourceMappingURL`, `external_debug_info`) repeats with different content. |
+| `duplicate-custom-section`   | variation  | One of those sections repeats with identical content.                                                |
+| `name-section-position`      | variation  | The `name` section appears before the last standard section.                                         |
+
+- **compat** fails the run only on structural anomalies and reports variations,
+  so harmless compiler differences do not block a comparison.
+- **strict** fails the run on any anomaly.
+
+Results are recorded in the report's analysis scope (`scope.canonical` in
+JSON, and the `Analysis scope` line in text and Markdown). They are separate
+from upgrade findings and never affect the verdict.
+
 ### Diagnostic logging
 
 Use `-v` / `--verbose` for decoded spec-entry and host-import counts, finding
