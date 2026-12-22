@@ -6080,6 +6080,16 @@ fn watch_shutdown_requested() -> bool {
     false
 }
 
+/// Only create, modify and rename events are changes. Access events fire when
+/// the comparison itself reads the inputs and must not trigger another run.
+#[cfg(feature = "watch")]
+fn watch_event_is_change(event: &notify::Event) -> bool {
+    matches!(
+        event.kind,
+        notify::EventKind::Create(_) | notify::EventKind::Modify(_)
+    )
+}
+
 /// Watch mode: monitor input files and re-run on changes.
 #[cfg(feature = "watch")]
 fn run_watch_mode(
@@ -6126,7 +6136,10 @@ fn run_watch_mode(
             }
 
             match rx.recv_timeout(Duration::from_millis(debounce_ms)) {
-                Ok(_event) => {
+                Ok(event) => {
+                    if !watch_event_is_change(&event) {
+                        continue;
+                    }
                     // Brief debounce window: wait for more events
                     loop {
                         match rx.recv_timeout(Duration::from_millis(50)) {
