@@ -1274,7 +1274,8 @@ struct ExtractArgs {
 #[derive(ClapArgs, Debug)]
 struct LockfileArgs {
     /// WASM file whose exported interface should be recorded. Use - to read one
-    /// WASM from stdin.
+    /// WASM from stdin, or a digest-pinned `https://host/path#sha256=<hex>` or
+    /// `oci://registry/repository@sha256:<hex>` reference.
     #[arg(value_name = "WASM")]
     wasm: PathBuf,
 
@@ -1364,11 +1365,12 @@ struct InitArgs {
     #[arg(long, value_name = "PATH", default_value = DEFAULT_CONFIG_FILE)]
     output: PathBuf,
 
-    /// Path to the old WASM file (or contract ID with --rpc-url)
+    /// Path to the old WASM file (or contract ID with --rpc-url). Use - to
+    /// read one WASM from stdin.
     #[arg(value_name = "OLD")]
     old: Option<PathBuf>,
 
-    /// Path to the new WASM file
+    /// Path to the new WASM file. Use - to read one WASM from stdin.
     #[arg(value_name = "NEW")]
     new: Option<PathBuf>,
 
@@ -3226,7 +3228,15 @@ fn run_init(args: &InitArgs) -> Result<()> {
 
     // Determine old and new sources
     let (old_source, new_source) = match (&args.old, &args.new, &args.contract_id) {
-        (Some(old), Some(new), None) => (Ok(loader::load_wasm(old)?), Ok(loader::load_wasm(new)?)),
+        (Some(old), Some(new), None) => {
+            if is_stdin_wasm_path(old) && is_stdin_wasm_path(new) {
+                anyhow::bail!(
+                    "Cannot use '-' for both OLD_WASM and NEW_WASM because stdin can only be read once. \
+                     Provide one side as a file path."
+                );
+            }
+            (Ok(load_init_wasm(old)?), Ok(load_init_wasm(new)?))
+        }
         (None, Some(new), Some(contract_id)) => {
             let rpc_url = args
                 .rpc_url
@@ -3237,7 +3247,7 @@ fn run_init(args: &InitArgs) -> Result<()> {
                     contract_id,
                     &rpc_config(rpc_url, &args.rpc_headers, args.allow_http_local)?,
                 ),
-                loader::load_wasm(new),
+                load_init_wasm(new),
             )
         }
         (Some(_), Some(_), Some(_)) => anyhow::bail!(
@@ -6179,6 +6189,16 @@ fn run_watch_mode(
 
 fn is_stdin_wasm_path(path: &Path) -> bool {
     path == Path::new("-")
+}
+
+/// Loads an `init` input: `-` reads one WASM from stdin, anything else is a
+/// local path.
+fn load_init_wasm(path: &Path) -> Result<loader::WasmModule> {
+    if is_stdin_wasm_path(path) {
+        let mut stdin = std::io::stdin().lock();
+        return Ok(loader::load_wasm_from_stdin(&mut stdin)?);
+    }
+    Ok(loader::load_wasm(path)?)
 }
 
 /// Assert that the resolved baseline matches the digest pinned with

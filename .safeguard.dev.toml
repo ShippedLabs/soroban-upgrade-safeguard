@@ -17,15 +17,11 @@
 #
 #   # Compare the two in-repo v1/v2 test fixtures (the smoke-test pair).
 #   cargo run -- --config .safeguard.dev.toml \
-#       tests/fixtures/v1.wasm tests/fixtures/v2.wasm
+#       tests/wasm/v1.wasm tests/wasm/v2.wasm
 #
 #   # Render the same pair as JSON (e.g. to diff against a stored golden).
-#   cargo run -- --config .safeguard.dev.toml \
-#       --profile pr --format json \
-#       tests/fixtures/v1.wasm tests/fixtures/v2.wasm
-#
-#   # Run the batch manifest declared below (iterates the three fixture pairs).
-#   cargo run -- --config .safeguard.dev.toml --manifest .safeguard.dev.toml
+#   cargo run -- --config .safeguard.dev.toml --format json \
+#       tests/wasm/v1.wasm tests/wasm/v2.wasm
 
 strict        = false
 explain       = true
@@ -36,9 +32,10 @@ default_profile = "dev"
 # ─── Batch manifest (contract pairs) ────────────────────────────────────────
 #
 # The config loader also accepts manifest fields at the root of the config
-# file, so `--manifest .safeguard.dev.toml` iterates the three checked-in
-# fixture pairs. Each path is resolved against the directory that contains
-# this file (the repo root).
+# file. The three checked-in fixture pairs below are listed for reference
+# only: this file is not a valid `--manifest` input, because the manifest
+# schema rejects the settings above (such as `strict`). Each path is
+# relative to the repository root.
 
 [[pairs]]
 old  = "tests/wasm/v1.wasm"

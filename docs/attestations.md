@@ -20,7 +20,7 @@ for how to handle it once you have one), or generate one locally with
 `openssl` for local testing:
 
 ```bash
-# Unencrypted PKCS#8 private key, the form --private-key expects.
+# Unencrypted PKCS#8 private key in PEM form; --private-key accepts PEM or DER.
 openssl genpkey -algorithm ed25519 -out signing-key.pk8
 
 # The raw 32-byte public key --trusted-key expects: an Ed25519 SubjectPublicKeyInfo
@@ -32,7 +32,7 @@ tail -c 32 /tmp/pub.der > release-public-key.raw
 ### 1. Create an attestation
 
 Generate a deterministic report first, then sign it. Both PKCS#8 v1 and v2
-keys are accepted.
+keys are accepted, as PEM or DER.
 
 ```bash
 soroban-upgrade-safeguard old.wasm new.wasm \
