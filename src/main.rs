@@ -984,8 +984,6 @@ enum Command {
     ///
     /// - `hash`: `{"hash": {"path": "...", "sha256": "<hex>"}}`
     ///
-    /// - `extracted`: `{"extracted": "/path/to/spec.json"}`
-    ///
     /// - `remote`: `{"remote": "https://example.com/file.wasm#sha256=<hex>"}`
     ///
     /// For full wire-format documentation see the module comment in `src/jsonl.rs`.
@@ -3404,6 +3402,12 @@ fn main() -> Result<()> {
 
     if is_batch && !args.wasm_paths.is_empty() {
         anyhow::bail!("Cannot specify positional WASM paths when using batch mode (--manifest or --old-dir/--new-dir)");
+    }
+
+    if is_batch && (args.contract_id.is_some() || args.rpc_url.is_some()) {
+        anyhow::bail!(
+            "Cannot use --contract-id or --rpc-url with batch mode (--manifest or --old-dir/--new-dir); batch mode compares local files only"
+        );
     }
 
     if args.interface_lockfile.is_some() && is_batch {
@@ -6163,6 +6167,8 @@ fn compare_contracts(
     .with_interface_hashes(old_spec.interface_hash(), new_spec.interface_hash());
 
     report.no_timestamp = *no_timestamp;
+    report.scope.exported_interface = true;
+    report.scope.env_metadata = old_meta.env_meta.is_some() || new_meta.env_meta.is_some();
 
     if *impact_graph {
         let old_build = soroban_upgrade_safeguard::impact_graph::BuildIdentity::new(
