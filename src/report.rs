@@ -1374,6 +1374,8 @@ impl BuildMetrics {
 /// A machine-readable view of a SafetyReport for JSON output.
 pub type SafetyReportJson = RenderableReport;
 
+/// Replace emoji markers, box-drawing rules, arrows and typographic dashes
+/// with ASCII, so a `--ascii` report body is plain ASCII throughout.
 pub fn asciify_markers(text: &str) -> String {
     text.replace("🔕 ", "")
         .replace('🔕', "[SUPPRESSED]")
@@ -1384,13 +1386,21 @@ pub fn asciify_markers(text: &str) -> String {
         .replace('❌', "[FAIL]")
         .replace("⚠️", "[WARNING]")
         .replace('⚠', "[WARNING]")
+        .replace('↳', "->")
+        .replace('→', "->")
+        .replace('─', "-")
+        .replace('\u{2014}', "-")
+        .replace('–', "-")
+        .replace('━', "=")
+        .replace('…', "...")
+        .replace('✗', "x")
+        .replace('Δ', "Delta")
 }
 
-/// Strip the decorative Unicode `asciify_markers` intentionally leaves alone
-/// (the `↳` guidance/reason arrow, and the `─` box-drawing separator around
-/// the provenance block), for output that must be fully plain: no color, no
-/// Unicode markers, no decorative separators. Callers combine this with
-/// disabling color (see `--plain`); it does not touch color itself.
+/// Output that must be fully plain: no color, no Unicode markers, no
+/// decorative separators (the `↳` guidance arrow and the `─` rules around the
+/// provenance block). Callers combine this with disabling color (see
+/// `--plain`); it does not touch color itself.
 pub fn plainify(text: &str) -> String {
     asciify_markers(text).replace('↳', "->").replace('─', "-")
 }
