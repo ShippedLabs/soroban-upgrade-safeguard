@@ -134,22 +134,22 @@ here instead.
   `id` within the same stream is rejected rather than processed twice.
 - `old` / `new` — an **input descriptor**: a single-key object naming
   exactly one source.
-- `overrides` — optional, per-job analysis overrides: `strict`, `explain`,
-  `ascii`, `empirical`, `suppression_config` (a path). All mirror their
-  CLI-flag equivalents and default to off/unset.
+- `overrides` — optional, per-job analysis overrides: `strict`, `explain` and
+  `suppression_config` (a path). They mirror their CLI-flag equivalents and
+  default to off/unset. `ascii` and `empirical` are not applied in stream
+  mode, so a job that sets either is reported as `malformed`.
 
 | Descriptor  | Shape                                               |
 | ----------- | ---------------------------------------------------- |
 | `local`     | `{ "local": "/path/to/file.wasm" }`                   |
 | `rpc`       | `{ "rpc": { "url": "...", "contract_id": "C…", "headers": [] } }` |
 | `hash`      | `{ "hash": { "path": "...", "sha256": "<hex>" } }`    |
-| `extracted` | `{ "extracted": "/path/to/spec.json" }` (old side only) |
 | `remote`    | `{ "remote": "https://…#sha256=<hex>" }`              |
 
 A job missing a recognized descriptor key on `old`/`new` — like the
 `{"old":"v1.wasm","new":"v2.wasm"}` shape this guide used to show — fails to
 parse with a `"status":"malformed"` result naming the unknown variant,
-because a bare string isn't one of the five descriptors above.
+because a bare string isn't one of the four descriptors above.
 
 #### Result shape (`schema_version: 1`)
 

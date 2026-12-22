@@ -41,7 +41,6 @@
 //! | `local`    | `{ "local": "/path/to/file.wasm" }`              |
 //! | `rpc`      | `{ "rpc": { "url": "...", "contract_id": "C…" } }`|
 //! | `hash`     | `{ "hash": { "path": "...", "sha256": "hex…" } }`|
-//! | `extracted`| `{ "extracted": "/path/to/spec.json" }`          |
 //! | `remote`   | `{ "remote": "https://…#sha256=hex" }`            |
 
 use std::collections::HashSet;
@@ -94,10 +93,10 @@ pub struct JobOverrides {
     /// Print remediation guidance (mirrors `--explain`).
     #[serde(default)]
     pub explain: bool,
-    /// Use ASCII markers instead of emoji.
+    /// Not supported in stream mode: a job that sets it is rejected.
     #[serde(default)]
     pub ascii: bool,
-    /// Run empirical storage validation.
+    /// Not supported in stream mode: a job that sets it is rejected.
     #[serde(default)]
     pub empirical: bool,
     /// Path to a suppression config to use for this job.
@@ -117,8 +116,6 @@ pub enum InputDescriptor {
     Rpc(RpcInput),
     /// Verify a file against an expected SHA-256 hash.
     Hash(HashInput),
-    /// Load an extracted-spec JSON file (old side only in diff mode).
-    Extracted(String),
     /// Fetch from an `https://` URL with a pinned digest.
     Remote(String),
 }
@@ -519,6 +516,33 @@ fn process_job(
 ) -> IndexedResult {
     let start = Instant::now();
 
+    // `ascii` and `empirical` are part of the schema but are never applied
+    // here, so reject them instead of running the job without them.
+    let unsupported: Vec<&str> = [
+        ("ascii", job.overrides.ascii),
+        ("empirical", job.overrides.empirical),
+    ]
+    .iter()
+    .filter(|(_, set)| *set)
+    .map(|(name, _)| *name)
+    .collect();
+    if !unsupported.is_empty() {
+        return IndexedResult {
+            result: StreamingResult {
+                schema_version: SCHEMA_VERSION,
+                id: job.id.clone(),
+                status: JobStatus::Malformed,
+                report: None,
+                error: Some(format!(
+                    "Unsupported overrides in stream mode: {}",
+                    unsupported.join(", ")
+                )),
+                elapsed_ms: start.elapsed().as_millis() as u64,
+            },
+            slot_index,
+        };
+    }
+
     // Merge suppressions: use job-level config if provided, otherwise
     // the global suppressions.
     let suppressions = if let Some(ref config_path) = job.overrides.suppression_config {
@@ -684,14 +708,6 @@ fn resolve_input(
                 );
             }
             Ok(module)
-        }
-        InputDescriptor::Extracted(path) => {
-            // Treat extracted-spec paths as local file loads — the caller is
-            // providing an already-extracted spec rather than a WASM binary.
-            // For the streaming protocol we accept it as a WASM path for
-            // compatibility; the actual spec extraction happens downstream.
-            let p = std::path::Path::new(path);
-            loader::load_wasm(p).map_err(|e| anyhow::anyhow!("{e}"))
         }
         InputDescriptor::Remote(url) => {
             let remote_ref = crate::remote::RemoteRef::parse(url)
