@@ -306,6 +306,9 @@ impl LineageStore {
             .iter()
             .position(|r| r.version_id == record.version_id)
         {
+            // Re-recording keeps the version's original position in history.
+            let mut record = record;
+            record.order = self.records[existing_idx].order;
             self.records[existing_idx] = record;
         } else {
             let next_order = self
@@ -536,5 +539,29 @@ mod tests {
 
         store.retire_version("v1").unwrap();
         assert_eq!(store.live_records().len(), 0);
+    }
+
+    #[test]
+    fn test_record_same_version_twice_keeps_original_order() {
+        let make = |hash: &str| LineageRecord {
+            version_id: "two".to_string(),
+            order: 0,
+            created_at: "2026-01-01".to_string(),
+            status: LiveStatus::Live,
+            wasm_hash: hash.to_string(),
+            interface_hash: "iface".to_string(),
+            spec_json: None,
+            storage_schema: None,
+            metadata: BTreeMap::new(),
+        };
+        let mut store = LineageStore::default();
+        store.record_version(make("hash-a")).unwrap();
+        let first_order = store.records[0].order;
+        assert!(first_order > 0);
+
+        store.record_version(make("hash-b")).unwrap();
+        assert_eq!(store.records.len(), 1);
+        assert_eq!(store.records[0].order, first_order);
+        assert_eq!(store.records[0].wasm_hash, "hash-b");
     }
 }
