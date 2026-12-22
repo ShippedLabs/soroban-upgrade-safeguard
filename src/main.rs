@@ -1261,7 +1261,8 @@ struct ExtractArgs {
 #[derive(ClapArgs, Debug)]
 struct LockfileArgs {
     /// WASM file whose exported interface should be recorded. Use - to read one
-    /// WASM from stdin.
+    /// WASM from stdin, or a digest-pinned `https://host/path#sha256=<hex>` or
+    /// `oci://registry/repository@sha256:<hex>` reference.
     #[arg(value_name = "WASM")]
     wasm: PathBuf,
 
