@@ -369,9 +369,10 @@ impl std::str::FromStr for OutputSpec {
             let format: OutputFormat = fmt
                 .parse()
                 .map_err(|_| format!("Invalid format '{fmt}'. Supported: text, json, markdown"))?;
+            // `FORMAT:-` writes to stdout rather than to a file named `-`.
             Ok(OutputSpec {
                 format,
-                path: Some(PathBuf::from(path)),
+                path: (path != "-").then(|| PathBuf::from(path)),
                 inherit_format: false,
             })
         } else if let Ok(format) = s.parse() {
@@ -379,6 +380,13 @@ impl std::str::FromStr for OutputSpec {
                 format,
                 path: None,
                 inherit_format: false,
+            })
+        } else if s == "-" {
+            // A bare `-` is stdout, in the format given by --format.
+            Ok(OutputSpec {
+                format: OutputFormat::Text,
+                path: None,
+                inherit_format: true,
             })
         } else if looks_like_output_path(s) {
             Ok(OutputSpec {
@@ -643,9 +651,9 @@ struct Args {
     /// Allow HTTP connections for RPC when the host is a loopback address
     /// (`localhost`, `127.0.0.1`, or `::1`). Without this flag, and for
     /// any non-loopback host regardless of this flag, only HTTPS URLs
-    /// are accepted. Applies to the main comparison's `--rpc-url` and to
-    /// the `preflight` subcommand's `--rpc-url`; the `extract`/`lint`/
-    /// `init` subcommands always require HTTPS for their own `--rpc-url`.
+    /// are accepted. Applies to the main comparison's `--rpc-url`; the
+    /// `preflight`, `extract`, `lint` and `init` subcommands take their own
+    /// `--allow-http-local` for their `--rpc-url`.
     #[arg(long)]
     allow_http_local: bool,
 
@@ -1028,6 +1036,12 @@ struct LintArgs {
     #[arg(long = "rpc-header", value_name = "NAME=ENV_VAR")]
     rpc_headers: Vec<String>,
 
+    /// Allow plain HTTP for `--rpc-url` when the host is a loopback address
+    /// (`localhost`, `127.0.0.1`, or `::1`). Without this flag only HTTPS URLs
+    /// are accepted; a non-loopback host is rejected either way.
+    #[arg(long)]
+    allow_http_local: bool,
+
     /// Optional declared storage schema (JSON or TOML, inferred from extension).
     #[arg(long, value_name = "SCHEMA")]
     storage_schema: Option<PathBuf>,
@@ -1196,11 +1210,18 @@ struct ExtractArgs {
     #[arg(long = "rpc-header", value_name = "NAME=ENV_VAR")]
     rpc_headers: Vec<String>,
 
+    /// Allow plain HTTP for `--rpc-url` when the host is a loopback address
+    /// (`localhost`, `127.0.0.1`, or `::1`). Without this flag only HTTPS URLs
+    /// are accepted; a non-loopback host is rejected either way.
+    #[arg(long)]
+    allow_http_local: bool,
+
     /// Print only the interface hash, with no other output.
     #[arg(long, conflicts_with_all = ["compact", "no_env_meta", "no_duplicates", "no_scope"])]
     hash_only: bool,
 
-    /// Destination path for the extracted output. Defaults to stdout.
+    /// Destination path for the extracted output. Defaults to stdout; `-` also
+    /// writes to stdout.
     /// Written atomically (temp file + rename) and always overwrites an
     /// existing file at this path, the same policy the comparison report's
     /// `--output` uses.
@@ -1237,7 +1258,8 @@ struct ExtractArgs {
 /// `lockfile`: write a committed snapshot of one contract's exported interface.
 #[derive(ClapArgs, Debug)]
 struct LockfileArgs {
-    /// WASM file whose exported interface should be recorded.
+    /// WASM file whose exported interface should be recorded. Use - to read one
+    /// WASM from stdin.
     #[arg(value_name = "WASM")]
     wasm: PathBuf,
 
@@ -1333,6 +1355,12 @@ struct InitArgs {
 
     #[arg(long = "rpc-header", value_name = "NAME=ENV_VAR")]
     rpc_headers: Vec<String>,
+
+    /// Allow plain HTTP for `--rpc-url` when the host is a loopback address
+    /// (`localhost`, `127.0.0.1`, or `::1`). Without this flag only HTTPS URLs
+    /// are accepted; a non-loopback host is rejected either way.
+    #[arg(long)]
+    allow_http_local: bool,
 }
 
 /// `fuzz-minimize`: minimize a failing fuzz input and promote it to a fixture.
@@ -1599,7 +1627,7 @@ fn run_extract(args: &ExtractArgs) -> Result<()> {
                 .expect("clap requires --rpc-url alongside --contract-id");
             loader::fetch_wasm_from_rpc_with_config(
                 contract_id,
-                &rpc_config(rpc_url, &args.rpc_headers, false)?,
+                &rpc_config(rpc_url, &args.rpc_headers, args.allow_http_local)?,
             )?
         }
         (Some(_), Some(_)) => anyhow::bail!(
@@ -1654,6 +1682,8 @@ fn run_extract(args: &ExtractArgs) -> Result<()> {
 /// policy the comparison report's `--output` uses. `content` gets exactly
 /// one trailing newline either way.
 fn write_extract_output(path: Option<&Path>, content: &str) -> Result<()> {
+    // `--output -` means stdout, as `-` does for inputs.
+    let path = path.filter(|path| *path != Path::new("-"));
     match path {
         Some(path) => {
             let mut formatted = content.trim_end_matches('\n').to_string();
@@ -2388,8 +2418,16 @@ fn run_lockfile(args: &LockfileArgs) -> Result<()> {
         );
     }
 
-    let build = loader::load_wasm(&args.wasm)
-        .map_err(|error| anyhow::anyhow!("Failed to load '{}': {error}", args.wasm.display()))?;
+    let build = load_wasm_input(
+        &args.wasm,
+        &RemoteFetchConfig::default(),
+        &OciFetchConfig::default(),
+        false,
+        &|line| {
+            eprintln!("{line}");
+        },
+    )
+    .map_err(|error| anyhow::anyhow!("Failed to load '{}': {error}", args.wasm.display()))?;
     let metadata = parser::extract_metadata(&build.bytes)
         .context("Failed to extract metadata from the lockfile source WASM")?;
     let contract_spec = spec::ContractSpec::from_entries(&metadata.spec);
@@ -2489,7 +2527,15 @@ fn run_lint(args: &LintArgs) -> Result<()> {
     }
 
     let build = match (&args.wasm, &args.contract_id) {
-        (Some(path), None) => loader::load_wasm(path)?,
+        (Some(path), None) => load_wasm_input(
+            path,
+            &RemoteFetchConfig::default(),
+            &OciFetchConfig::default(),
+            false,
+            &|line| {
+                eprintln!("{line}");
+            },
+        )?,
         (None, Some(contract_id)) => {
             let rpc_url = args
                 .rpc_url
@@ -2497,7 +2543,7 @@ fn run_lint(args: &LintArgs) -> Result<()> {
                 .expect("clap requires --rpc-url alongside --contract-id");
             loader::fetch_wasm_from_rpc_with_config(
                 contract_id,
-                &rpc_config(rpc_url, &args.rpc_headers, false)?,
+                &rpc_config(rpc_url, &args.rpc_headers, args.allow_http_local)?,
             )?
         }
         (Some(_), Some(_)) => anyhow::bail!(
@@ -3048,7 +3094,7 @@ fn run_init(args: &InitArgs) -> Result<()> {
             (
                 loader::fetch_wasm_from_rpc_with_config(
                     contract_id,
-                    &rpc_config(rpc_url, &args.rpc_headers, false)?,
+                    &rpc_config(rpc_url, &args.rpc_headers, args.allow_http_local)?,
                 ),
                 loader::load_wasm(new),
             )
