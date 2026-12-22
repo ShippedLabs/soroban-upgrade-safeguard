@@ -106,4 +106,4 @@ This folder contains comprehensive guides for using Soroban Upgrade Safeguard. S
 
 ## Deprecated
 
-- [**deprecated/**](deprecated/) — Deprecated documentation and code samples retained for reference
+- [**deprecated/**](deprecated/README.md) — Old, uncompiled copies of `limits.rs` and `limits_test.rs`, kept for history only; the live code is `src/limits.rs`
