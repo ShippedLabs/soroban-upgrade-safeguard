@@ -1379,6 +1379,14 @@ struct FuzzMinimizeArgs {
     no_promote: bool,
 }
 
+/// Output format for the `preflight` subcommand.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq, Default)]
+enum PreflightFormat {
+    #[default]
+    Text,
+    Json,
+}
+
 /// `preflight`: validate RPC connectivity and protocol shape only.
 #[derive(ClapArgs, Debug)]
 struct PreflightArgs {
@@ -1402,8 +1410,8 @@ struct PreflightArgs {
     timeout_secs: u64,
 
     /// Output format
-    #[arg(long, value_enum, ignore_case = true, default_value_t = OutputFormat::Text)]
-    format: OutputFormat,
+    #[arg(long, value_enum, ignore_case = true, default_value_t = PreflightFormat::Text)]
+    format: PreflightFormat,
 
     /// Do not color output
     #[arg(long)]
@@ -1719,7 +1727,7 @@ fn run_preflight(args: &PreflightArgs) -> Result<()> {
     let report =
         preflight::run_preflight_with_timeout(&config, Duration::from_secs(args.timeout_secs));
 
-    let content = if args.format == OutputFormat::Json {
+    let content = if args.format == PreflightFormat::Json {
         serde_json::to_string_pretty(&report)?
     } else {
         render_preflight_text(&report)
