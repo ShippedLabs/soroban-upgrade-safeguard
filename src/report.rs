@@ -1267,6 +1267,9 @@ pub struct AnalysisScope {
     pub new_spec_section_count: usize,
     pub old_duplicate_names: Vec<String>,
     pub new_duplicate_names: Vec<String>,
+    /// Spec areas left out of the comparison by `--scope`. Empty for a full run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_areas: Vec<String>,
 }
 
 impl AnalysisScope {
@@ -1285,11 +1288,18 @@ impl AnalysisScope {
         if self.storage_analyzed() {
             parts.push("storage schema");
         }
-        if parts.is_empty() {
+        let mut line = if parts.is_empty() {
             "nothing".to_string()
         } else {
             parts.join(", ")
+        };
+        if !self.excluded_areas.is_empty() {
+            line.push_str(&format!(
+                " (scoped run, NOT a full check; excluded: {})",
+                self.excluded_areas.join(", ")
+            ));
         }
+        line
     }
 
     pub fn storage_status_line(&self) -> String {

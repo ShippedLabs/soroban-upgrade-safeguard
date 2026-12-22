@@ -1530,6 +1530,31 @@ This also applies to text reports in batch mode and text report files.
 soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm --min-severity critical
 ```
 
+### Comparison scope
+
+Use `--scope functions,types,events,environment` (any subset, comma-separated)
+to restrict which parts of the spec are compared. The default is all areas.
+
+| Area          | Covers                                                         |
+| ------------- | -------------------------------------------------------------- |
+| `functions`   | Exported functions, parameters and return types                |
+| `types`       | Structs, enums, unions and error enums                         |
+| `events`      | Event definitions, schemas and event enums                     |
+| `environment` | Environment metadata, host imports and the WASM runtime surface |
+
+Scoping is applied in the diff stage: excluded areas produce no findings, so
+the verdict, summary counts and exit code are computed from the selected areas
+only. This differs from `--min-severity`, which only hides findings in text
+output. The report states the exclusion in its `Analysis scope` line
+(`scoped run, NOT a full check; excluded: ...`) and, in JSON, in
+`scope.excluded_areas`, so a passing scoped run is not mistaken for a full
+check. Scoping runs first; suppressions and `--min-severity` then act on the
+remaining findings. Batch runs are not scoped.
+
+```bash
+soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm --scope functions,events
+```
+
 ### Diagnostic logging
 
 Use `-v` / `--verbose` for decoded spec-entry and host-import counts, finding

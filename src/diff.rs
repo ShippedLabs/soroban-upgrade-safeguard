@@ -276,6 +276,139 @@ impl DiffReport {
             .filter(|f| f.severity == Severity::Info)
             .count()
     }
+
+    /// Drops every finding that belongs to a spec area outside `scope`.
+    ///
+    /// Scoping runs in the diff stage, before suppressions, category filters
+    /// and the verdict are computed, so excluded areas produce no findings at
+    /// all and cannot affect `is_safe`.
+    pub fn apply_scope(&mut self, scope: &SpecScope) {
+        self.findings
+            .retain(|f| scope.includes(SpecArea::of_category(&f.category)));
+    }
+}
+
+/// A part of the contract spec that a comparison can be restricted to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpecArea {
+    /// Exported functions, their parameters and return types.
+    Functions,
+    /// Structs, enums, unions and error enums (including storage types).
+    Types,
+    /// Event definitions, schemas and event enums.
+    Events,
+    /// Environment metadata, host imports, and the WASM runtime surface.
+    Environment,
+}
+
+impl SpecArea {
+    pub const ALL: [SpecArea; 4] = [
+        SpecArea::Functions,
+        SpecArea::Types,
+        SpecArea::Events,
+        SpecArea::Environment,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SpecArea::Functions => "functions",
+            SpecArea::Types => "types",
+            SpecArea::Events => "events",
+            SpecArea::Environment => "environment",
+        }
+    }
+
+    /// Maps a finding category string to the spec area it belongs to.
+    pub fn of_category(category: &str) -> SpecArea {
+        const ENVIRONMENT: [&str; 11] = [
+            "Environment",
+            "Host Import",
+            "Protocol",
+            "Memory",
+            "Table",
+            "Global",
+            "Start Function",
+            "Element Segment",
+            "Data Segment",
+            "Wasm Proposal",
+            "Runtime",
+        ];
+        if ENVIRONMENT.iter().any(|p| category.contains(p)) {
+            SpecArea::Environment
+        } else if category.contains("Event") {
+            SpecArea::Events
+        } else if category.starts_with("Function")
+            || category.starts_with("Parameter")
+            || category.starts_with("Return Type")
+            || category.starts_with("BytesN")
+        {
+            SpecArea::Functions
+        } else {
+            SpecArea::Types
+        }
+    }
+}
+
+/// The spec areas that participate in a comparison. Defaults to all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpecScope {
+    functions: bool,
+    types: bool,
+    events: bool,
+    environment: bool,
+}
+
+impl Default for SpecScope {
+    fn default() -> Self {
+        Self::all()
+    }
+}
+
+impl SpecScope {
+    /// Every area is compared (the default).
+    pub fn all() -> Self {
+        Self {
+            functions: true,
+            types: true,
+            events: true,
+            environment: true,
+        }
+    }
+
+    /// Only the listed areas are compared. An empty list means all areas.
+    pub fn only(areas: &[SpecArea]) -> Self {
+        if areas.is_empty() {
+            return Self::all();
+        }
+        Self {
+            functions: areas.contains(&SpecArea::Functions),
+            types: areas.contains(&SpecArea::Types),
+            events: areas.contains(&SpecArea::Events),
+            environment: areas.contains(&SpecArea::Environment),
+        }
+    }
+
+    pub fn includes(&self, area: SpecArea) -> bool {
+        match area {
+            SpecArea::Functions => self.functions,
+            SpecArea::Types => self.types,
+            SpecArea::Events => self.events,
+            SpecArea::Environment => self.environment,
+        }
+    }
+
+    pub fn is_full(&self) -> bool {
+        *self == Self::all()
+    }
+
+    /// Names of the areas this scope leaves out, in a stable order.
+    pub fn excluded(&self) -> Vec<&'static str> {
+        SpecArea::ALL
+            .into_iter()
+            .filter(|a| !self.includes(*a))
+            .map(SpecArea::name)
+            .collect()
+    }
 }
 
 /// Compare two contract specs and return a report of all findings.

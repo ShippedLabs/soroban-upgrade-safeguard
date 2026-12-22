@@ -270,6 +270,30 @@ fn load_suppressions(
     Ok((SuppressionConfig::default(), None))
 }
 
+/// Spec areas selectable with `--scope`.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum ScopeArg {
+    /// Exported functions, parameters and return types.
+    Functions,
+    /// Structs, enums, unions and error enums.
+    Types,
+    /// Event definitions and schemas.
+    Events,
+    /// Environment metadata, host imports and the WASM runtime surface.
+    Environment,
+}
+
+impl ScopeArg {
+    fn area(self) -> diff::SpecArea {
+        match self {
+            Self::Functions => diff::SpecArea::Functions,
+            Self::Types => diff::SpecArea::Types,
+            Self::Events => diff::SpecArea::Events,
+            Self::Environment => diff::SpecArea::Environment,
+        }
+    }
+}
+
 /// CLI values kept separate from the shared report severity type.
 #[derive(ValueEnum, Clone, Copy, Debug)]
 enum MinimumSeverity {
@@ -541,6 +565,20 @@ struct Args {
     /// Minimum severity of displayed text findings; counts and exit codes remain unchanged.
     #[arg(long, value_enum, default_value = "info")]
     min_severity: MinimumSeverity,
+
+    /// Restrict the comparison to these spec areas (comma-separated:
+    /// functions, types, events, environment). Defaults to all. Excluded
+    /// areas produce no findings and the report states what was left out,
+    /// so a green scoped run is not a full check. Applied before suppressions
+    /// and --min-severity, which then act on the remaining findings only.
+    #[arg(
+        long,
+        value_enum,
+        value_delimiter = ',',
+        ignore_case = true,
+        value_name = "AREAS"
+    )]
+    scope: Vec<ScopeArg>,
 
     /// Output specification(s) in FORMAT:PATH format (e.g. json:report.json),
     /// or a bare path whose format comes from --format. Can be repeated.
@@ -4469,6 +4507,7 @@ fn compare_batch_pair(
                             policy_bundle: None,
                             lineage_store: None,
                             contract: Some(contract_name.as_str()),
+                            scope: diff::SpecScope::all(),
                             complexity_budget: None,
                         },
                         progress,
@@ -5587,6 +5626,13 @@ fn run_single(
                     policy_bundle: policy_bundle_provenance,
                     lineage_store: store_opt.as_ref(),
                     contract: contract_name.as_deref(),
+                    scope: diff::SpecScope::only(
+                        &args
+                            .scope
+                            .iter()
+                            .map(|a| a.area())
+                            .collect::<Vec<_>>(),
+                    ),
                     complexity_budget: None,
                 },
                 progress,
@@ -6437,6 +6483,8 @@ struct ContractComparison<'a> {
     /// The contract's name, used to scope migrations declared with
     /// `contracts = [..]` in a config shared across several contracts.
     contract: Option<&'a str>,
+    /// Spec areas that take part in the comparison.
+    scope: diff::SpecScope,
     /// Complexity budgets for the WASM code section. `None` skips profiling.
     complexity_budget:
         Option<&'a soroban_upgrade_safeguard::wasm_complexity::ComplexityBudgetConfig>,
@@ -6502,6 +6550,7 @@ fn compare_contracts(
         policy_bundle,
         lineage_store,
         contract,
+        scope,
         complexity_budget,
     } = comparison;
     log.sections("Old", old_bytes);
@@ -6577,6 +6626,7 @@ fn compare_contracts(
         &new_meta.runtime_surface,
         &mut diff_report,
     );
+    diff_report.apply_scope(scope);
     log.diagnostic(
         1,
         format_args!(
@@ -6601,6 +6651,7 @@ fn compare_contracts(
     report.no_timestamp = *no_timestamp;
     report.scope.exported_interface = true;
     report.scope.env_metadata = old_meta.env_meta.is_some() || new_meta.env_meta.is_some();
+    report.scope.excluded_areas = scope.excluded().into_iter().map(String::from).collect();
 
     if *impact_graph {
         let old_build = soroban_upgrade_safeguard::impact_graph::BuildIdentity::new(
