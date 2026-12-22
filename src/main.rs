@@ -6135,8 +6135,12 @@ fn run_watch_mode(
                         }
                     }
 
-                    // Clear terminal
-                    if !args.quiet {
+                    // Clear the screen only for an interactive text run: escape
+                    // codes would corrupt redirected output and machine formats.
+                    if !args.quiet
+                        && args.format.unwrap_or(OutputFormat::Text) == OutputFormat::Text
+                        && std::io::stdout().is_terminal()
+                    {
                         print!("\x1B[2J\x1B[H");
                     }
 
