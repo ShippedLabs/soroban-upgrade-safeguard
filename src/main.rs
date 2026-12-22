@@ -2495,6 +2495,9 @@ fn write_print_schema_output(path: Option<&Path>, content: &str) -> Result<()> {
 
 /// Extract one build and write its exported interface as a lockfile.
 fn run_lockfile(args: &LockfileArgs) -> Result<()> {
+    // Never replace the input build, even with --force.
+    ensure_output_is_not_input(&args.output, &args.wasm)?;
+
     // Check if the output path is a directory first, regardless of --force.
     if args.output.is_dir() {
         anyhow::bail!(
@@ -3178,6 +3181,11 @@ fn run_init(args: &InitArgs) -> Result<()> {
     use std::io::Write;
 
     let config_path = &args.output;
+
+    // Never replace an input build, even with --force.
+    for input in [&args.old, &args.new].into_iter().flatten() {
+        ensure_output_is_not_input(config_path, input)?;
+    }
 
     // Check if config already exists
     if config_path.exists() && !args.force {
