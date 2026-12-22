@@ -1555,6 +1555,31 @@ remaining findings. Batch runs are not scoped.
 soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm --scope functions,events
 ```
 
+### Deployment target validation
+
+Use `--target <PROTOCOL|NETWORK>` to check each build (old and new) against a
+Soroban protocol version before deploying. The value is either a protocol
+number (`--target 23`) or a network alias (`mainnet`, `testnet`).
+
+```bash
+soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm --target 23
+```
+
+For each build the report lists the minimum protocol it requires, based on its
+recognized host imports, and every capability that is newer than the target.
+Things that cannot be checked are listed as coverage gaps instead of being
+treated as supported: unknown host imports, a missing protocol version in the
+contract environment metadata, and a contract built for a newer protocol than
+the target.
+
+Network aliases never follow a moving target. They resolve to a pinned offline
+snapshot (alias, protocol, and the date it was recorded), which can lag the live
+network; pass an explicit protocol number when you need an authoritative
+answer. The selected target, how it was resolved, and the capability registry
+version are recorded in the report provenance (`provenance.target` in JSON).
+Target validation is informational: it does not change the verdict or exit code,
+and without `--target` the default behavior is unchanged.
+
 ### Diagnostic logging
 
 Use `-v` / `--verbose` for decoded spec-entry and host-import counts, finding

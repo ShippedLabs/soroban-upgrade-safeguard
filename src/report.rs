@@ -533,6 +533,13 @@ pub struct SafetyReport {
     #[cfg(not(feature = "unstable"))]
     pub(crate) rpc_provenance: Option<crate::rpc::RpcProvenance>,
 
+    /// Result of validating the builds against a selected deployment target
+    /// (`--target`). `None` when no target was selected.
+    #[cfg(feature = "unstable")]
+    pub target_validation: Option<crate::capability::TargetValidation>,
+    #[cfg(not(feature = "unstable"))]
+    pub(crate) target_validation: Option<crate::capability::TargetValidation>,
+
     /// Symlink resolution for the old build, if its input path was one. See
     /// [`crate::loader::SymlinkResolution`].
     #[cfg(feature = "unstable")]
@@ -1545,6 +1552,7 @@ impl SafetyReport {
             policy_bundle: None,
             budget_violations: Vec::new(),
             rpc_provenance: None,
+            target_validation: None,
             old_symlink: None,
             new_symlink: None,
             settings: ReportSettings::default(),
@@ -1904,6 +1912,7 @@ impl SafetyReport {
             policy_bundle: None,
             budget_violations,
             rpc_provenance: None,
+            target_validation: None,
             old_symlink: None,
             new_symlink: None,
             settings: ReportSettings {
@@ -1918,6 +1927,15 @@ impl SafetyReport {
             manifest_verification: None,
             manifest_gates_safety: false,
         }
+    }
+
+    /// Attach the result of validating the builds against a deployment target.
+    pub fn with_target_validation(
+        mut self,
+        validation: crate::capability::TargetValidation,
+    ) -> Self {
+        self.target_validation = Some(validation);
+        self
     }
 
     pub fn with_interface_hashes(mut self, old: InterfaceHash, new: InterfaceHash) -> Self {
@@ -2046,6 +2064,7 @@ impl SafetyReport {
                     .flatten()
                     .collect(),
                 git_commit: current_git_commit(),
+                target: self.target_validation.clone(),
             },
             is_safe: self.is_safe,
             strict: self.strict,
@@ -2230,6 +2249,7 @@ mod tests {
             old_spec_summary: None,
             new_spec_summary: None,
             rpc_provenance: None,
+            target_validation: None,
             old_symlink: None,
             new_symlink: None,
             scope: AnalysisScope::default(),

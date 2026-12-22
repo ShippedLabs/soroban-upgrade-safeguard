@@ -17,6 +17,7 @@ use soroban_upgrade_safeguard::{
         InTotoSubject, SafeguardPredicateV1, VerificationFailure, VerificationFailureKind,
         VerificationPolicy,
     },
+    capability,
     category,
     color::{should_disable_color, ColorMode},
     diff,
@@ -579,6 +580,13 @@ struct Args {
         value_name = "AREAS"
     )]
     scope: Vec<ScopeArg>,
+
+    /// Validate each build against a deployment target: a Soroban protocol
+    /// number (e.g. 23) or a network alias (mainnet, testnet). Aliases resolve
+    /// to a pinned offline snapshot recorded in the report provenance. The
+    /// result is informational and does not change the verdict or exit code.
+    #[arg(long, value_name = "PROTOCOL|NETWORK")]
+    target: Option<String>,
 
     /// Output specification(s) in FORMAT:PATH format (e.g. json:report.json),
     /// or a bare path whose format comes from --format. Can be repeated.
@@ -4182,6 +4190,7 @@ fn synthesize_error_report(
         critical_root_count: 1,
         cascade_critical_count: 0,
         rpc_provenance: None,
+        target_validation: None,
         old_symlink: None,
         new_symlink: None,
         old_interface_hash: None,
@@ -4508,6 +4517,7 @@ fn compare_batch_pair(
                             lineage_store: None,
                             contract: Some(contract_name.as_str()),
                             scope: diff::SpecScope::all(),
+                            target: None,
                             complexity_budget: None,
                         },
                         progress,
@@ -4664,6 +4674,7 @@ fn gap_to_result(gap: &GapContract, args: &Args) -> BatchResult {
         critical_root_count: 1,
         cascade_critical_count: 0,
         rpc_provenance: None,
+        target_validation: None,
         old_symlink: None,
         new_symlink: None,
         old_interface_hash: None,
@@ -5378,6 +5389,12 @@ fn run_single(
 ) -> Result<bool> {
     ensure_not_subcommand_name(&args.wasm_paths)?;
     ensure_output_not_input(outputs, &args.wasm_paths)?;
+    let target_selection = args
+        .target
+        .as_deref()
+        .map(capability::resolve_target)
+        .transpose()
+        .map_err(|e| anyhow::anyhow!(e))?;
     if args.interface_lockfile.is_some() && args.wasm_paths.len() != 1 {
         anyhow::bail!("--interface-lockfile requires exactly one candidate WASM path");
     }
@@ -5633,6 +5650,7 @@ fn run_single(
                             .map(|a| a.area())
                             .collect::<Vec<_>>(),
                     ),
+                    target: target_selection.as_ref(),
                     complexity_budget: None,
                 },
                 progress,
@@ -6485,6 +6503,8 @@ struct ContractComparison<'a> {
     contract: Option<&'a str>,
     /// Spec areas that take part in the comparison.
     scope: diff::SpecScope,
+    /// Deployment target to validate each build against.
+    target: Option<&'a capability::TargetSelection>,
     /// Complexity budgets for the WASM code section. `None` skips profiling.
     complexity_budget:
         Option<&'a soroban_upgrade_safeguard::wasm_complexity::ComplexityBudgetConfig>,
@@ -6551,6 +6571,7 @@ fn compare_contracts(
         lineage_store,
         contract,
         scope,
+        target,
         complexity_budget,
     } = comparison;
     log.sections("Old", old_bytes);
@@ -6627,6 +6648,7 @@ fn compare_contracts(
         &mut diff_report,
     );
     diff_report.apply_scope(scope);
+    diff_report.apply_scope(scope);
     log.diagnostic(
         1,
         format_args!(
@@ -6652,6 +6674,32 @@ fn compare_contracts(
     report.scope.exported_interface = true;
     report.scope.env_metadata = old_meta.env_meta.is_some() || new_meta.env_meta.is_some();
     report.scope.excluded_areas = scope.excluded().into_iter().map(String::from).collect();
+
+    if let Some(target) = target {
+        report = report.with_target_validation(capability::TargetValidation {
+            target: (*target).clone(),
+            builds: vec![
+                capability::validate_build(
+                    "old",
+                    &old_meta.host_imports,
+                    old_meta
+                        .env_meta
+                        .as_ref()
+                        .and_then(parser::ContractEnvMeta::protocol_version),
+                    target,
+                ),
+                capability::validate_build(
+                    "new",
+                    &new_meta.host_imports,
+                    new_meta
+                        .env_meta
+                        .as_ref()
+                        .and_then(parser::ContractEnvMeta::protocol_version),
+                    target,
+                ),
+            ],
+        });
+    }
 
     if *impact_graph {
         let old_build = soroban_upgrade_safeguard::impact_graph::BuildIdentity::new(
