@@ -797,6 +797,7 @@ fn render_summary(
             plain: args.plain,
             width,
             resolved_manifest: plan.resolved_manifest.as_ref(),
+            redact_paths: args.redact_paths,
         },
         outputs,
         progress,

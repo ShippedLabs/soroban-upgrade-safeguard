@@ -4094,6 +4094,7 @@ fn run_batch(
             width,
             resolved_manifest: resolved_manifest.as_ref(),
             new_only: &new_only,
+            redact_paths: args.redact_paths,
         },
         outputs,
         progress,
@@ -4868,6 +4869,9 @@ struct BatchSummary<'a> {
     /// Contracts present only in the new directory. They are not compared and
     /// do not affect the verdict; they are listed so reports show the gap.
     new_only: &'a [NewOnlyContract],
+    /// The run-level `--redact-paths` flag: directories are replaced with
+    /// `<redacted>` in the JSON path fields.
+    redact_paths: bool,
 }
 
 fn render_batch_summary(
@@ -4886,6 +4890,7 @@ fn render_batch_summary(
         width,
         resolved_manifest,
         new_only,
+        redact_paths,
     } = *summary;
 
     let verdict_summary = BatchVerdictSummary::from_results(results);
@@ -4913,15 +4918,15 @@ fn render_batch_summary(
                             new_storage_schema,
                             ..
                         } => {
-                            object.insert("old".to_string(), json_path(old_path));
-                            object.insert("new".to_string(), json_path(new_path));
+                            object.insert("old".to_string(), json_path(old_path, redact_paths));
+                            object.insert("new".to_string(), json_path(new_path, redact_paths));
                             object.insert(
                                 "old_storage_schema".to_string(),
-                                json_path_opt(old_storage_schema.as_deref()),
+                                json_path_opt(old_storage_schema.as_deref(), redact_paths),
                             );
                             object.insert(
                                 "new_storage_schema".to_string(),
-                                json_path_opt(new_storage_schema.as_deref()),
+                                json_path_opt(new_storage_schema.as_deref(), redact_paths),
                             );
                         }
                         BatchResult::Error {
@@ -4933,15 +4938,18 @@ fn render_batch_summary(
                             ..
                         } => {
                             object.insert("error".to_string(), serde_json::json!(error));
-                            object.insert("old".to_string(), json_path(old_path));
-                            object.insert("new".to_string(), json_path_opt(new_path.as_deref()));
+                            object.insert("old".to_string(), json_path(old_path, redact_paths));
+                            object.insert(
+                                "new".to_string(),
+                                json_path_opt(new_path.as_deref(), redact_paths),
+                            );
                             object.insert(
                                 "old_storage_schema".to_string(),
-                                json_path_opt(old_storage_schema.as_deref()),
+                                json_path_opt(old_storage_schema.as_deref(), redact_paths),
                             );
                             object.insert(
                                 "new_storage_schema".to_string(),
-                                json_path_opt(new_storage_schema.as_deref()),
+                                json_path_opt(new_storage_schema.as_deref(), redact_paths),
                             );
                         }
                     }
@@ -4965,7 +4973,7 @@ fn render_batch_summary(
                 if !new_only.is_empty() {
                     let listed: Vec<serde_json::Value> = new_only
                         .iter()
-                        .map(|c| serde_json::json!({"name": c.name, "new_path": json_path(&c.new_path)}))
+                        .map(|c| serde_json::json!({"name": c.name, "new_path": json_path(&c.new_path, redact_paths)}))
                         .collect();
                     batch_json
                         .as_object_mut()
@@ -5817,13 +5825,23 @@ fn format_labels(labels: &[String], empty: &str) -> String {
 /// [`loader::normalize_path_display`]), rather than `PathBuf`'s own
 /// `Serialize` (which would embed the OS-native separator the run happened
 /// to use).
-fn json_path(path: &Path) -> serde_json::Value {
-    serde_json::Value::String(loader::normalize_path_display(&path.display().to_string()))
+fn json_path(path: &Path, redact: bool) -> serde_json::Value {
+    let display = loader::normalize_path_display(&path.display().to_string());
+    if redact {
+        // Same shape as single comparisons: the directory becomes `<redacted>`
+        // and only the file name is kept.
+        let file_name = display
+            .rsplit(['/', '\\'])
+            .find(|segment| !segment.is_empty())
+            .unwrap_or(&display);
+        return serde_json::Value::String(format!("<redacted>/{file_name}"));
+    }
+    serde_json::Value::String(display)
 }
 
-fn json_path_opt(path: Option<&Path>) -> serde_json::Value {
+fn json_path_opt(path: Option<&Path>, redact: bool) -> serde_json::Value {
     match path {
-        Some(path) => json_path(path),
+        Some(path) => json_path(path, redact),
         None => serde_json::Value::Null,
     }
 }
