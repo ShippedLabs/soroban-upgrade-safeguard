@@ -23,7 +23,6 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::diff::{self, CompatibilityAxis, Finding, Severity};
-use crate::parser;
 use crate::spec::ContractSpec;
 use crate::storage_schema::StorageSchema;
 use crate::suppression::SuppressionConfig;
@@ -380,7 +379,7 @@ pub struct LineageValidationReport {
 /// Validate a new candidate contract build (raw WASM bytes and spec) against
 /// every live historical version in the persistent lineage store.
 pub fn validate_candidate_against_lineage(
-    new_wasm: &[u8],
+    _new_wasm: &[u8],
     new_spec: &ContractSpec,
     store: &LineageStore,
     suppressions: &SuppressionConfig,
@@ -395,9 +394,6 @@ pub fn validate_candidate_against_lineage(
     let mut critical_count = 0;
     let mut warning_count = 0;
     let mut is_safe = true;
-
-    let new_meta = parser::extract_metadata(new_wasm)
-        .context("Failed to extract metadata from candidate WASM")?;
 
     for historical in live_historical {
         let historical_spec = if let Some(ref json_str) = historical.spec_json {
@@ -424,12 +420,9 @@ pub fn validate_candidate_against_lineage(
             continue;
         };
 
-        let mut diff_report = diff::compare(&historical_spec, new_spec);
-        diff::compare_runtime_surfaces(
-            &crate::runtime_surface::RuntimeSurface::default(),
-            &new_meta.runtime_surface,
-            &mut diff_report,
-        );
+        // A lineage record does not store a runtime surface, so there is no
+        // baseline to compare one against; only the interface is checked.
+        let diff_report = diff::compare(&historical_spec, new_spec);
 
         for finding in diff_report.findings {
             let rule = suppressions.matching_rule(&finding);
