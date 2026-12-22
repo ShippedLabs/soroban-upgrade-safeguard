@@ -118,9 +118,30 @@ echo '{"schema_version":1,"id":"job-1","old":{"local":"v1.wasm"},"new":{"local":
 `--strict`, `--config`, …), not the job/result JSON shape — that's defined
 here instead.
 
-By default `stream` exits 0 even when jobs fail or report `is_safe: false`.
-Pass `--fail-on-unsafe` to exit non-zero if any job was unsafe, failed, a
-duplicate or malformed. Every result is still written first.
+#### Exit status
+
+By default `stream` exits 0 even when jobs fail or report `is_safe: false`,
+and `--strict` does not change that: it only makes more findings count as
+unsafe in the results. The exit code is non-zero only when:
+
+- `--fail-on-unsafe` is passed and at least one job was unsafe, failed, a
+  duplicate or malformed (every result is still written first), or
+- `stream` itself cannot run, for example the suppression config cannot be
+  loaded or stdout cannot be written.
+
+To fail a script based on the result lines, check them yourself:
+
+```bash
+soroban-upgrade-safeguard stream < jobs.jsonl > results.jsonl
+jq -e -s 'all(.[]; .status == "success" and .report.is_safe)' results.jsonl >/dev/null \
+  || { echo "stream: unsafe or failed jobs" >&2; exit 1; }
+```
+
+Or let the process do it with `--fail-on-unsafe`:
+
+```bash
+soroban-upgrade-safeguard stream --fail-on-unsafe < jobs.jsonl > results.jsonl
+```
 
 #### Job shape (`schema_version: 1`)
 
