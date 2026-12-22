@@ -1406,7 +1406,7 @@ struct PreflightArgs {
     allow_http_local: bool,
 
     /// Timeout, in seconds, for the preflight request.
-    #[arg(long, value_name = "SECONDS", default_value_t = preflight::DEFAULT_PREFLIGHT_TIMEOUT.as_secs())]
+    #[arg(long, value_name = "SECONDS", default_value_t = preflight::DEFAULT_PREFLIGHT_TIMEOUT.as_secs(), value_parser = clap::value_parser!(u64).range(1..))]
     timeout_secs: u64,
 
     /// Output format
