@@ -508,54 +508,9 @@ deliberately analyzes the exported interface only; it does not compare environme
 metadata, host imports, runtime surface, storage schemas, or empirical storage
 observations. Use a two-build comparison when those dimensions are required.
 
-### Spec JSON input mode
-
-Instead of a WASM binary, either side of a comparison can be supplied as a **contract spec JSON file** using `--old-spec` or `--new-spec`:
-
-```bash
-# Check a candidate WASM against a published spec (old side is spec JSON)
-soroban-upgrade-safeguard --old-spec published-spec.json candidate.wasm
-
-# Spec vs spec (both sides are spec JSON files)
-soroban-upgrade-safeguard --old-spec v1-spec.json --new-spec v2-spec.json
-
-# Spec as the new side only
-soroban-upgrade-safeguard deployed.wasm --new-spec candidate-spec.json
-```
-
-#### Spec JSON file format
-
-The file must be a JSON object with a single `entries` array. Each element is a **base64-encoded `SCSpecEntry` XDR value** — the same encoding used in Stellar RPC responses:
-
-```json
-{
-  "entries": ["AAAAAQAAAA...", "AAAAAQAAAB..."]
-}
-```
-
-To produce this file from a WASM binary with the Stellar CLI:
-
-```bash
-stellar contract inspect --wasm contract.wasm --output xdr-base64-array \
-  | python3 -c "import sys, json; print(json.dumps({'entries': json.load(sys.stdin)}))" \
-  > contract-spec.json
-```
-
-#### Skipped comparisons in spec-only mode
-
-A spec JSON file contains only the `contractspecv0` interface entries. Comparisons that require data from the full WASM binary are skipped when one or both sides is a spec file, and the report records exactly what was skipped:
-
-| Comparison                                 | WASM vs WASM | Spec vs WASM / WASM vs Spec | Spec vs Spec |
-| :----------------------------------------- | :----------: | :-------------------------: | :----------: |
-| Exported interface (functions, types)      |      ✅      |             ✅              |      ✅      |
-| Environment metadata (`contractenvmetav0`) |      ✅      |         ⚠️ skipped          |  ⚠️ skipped  |
-| Build metadata (`contractmetav0`)          |      ✅      |         ⚠️ skipped          |  ⚠️ skipped  |
-| Export section (binary vs spec agreement)  |      ✅      |         ⚠️ skipped          |  ⚠️ skipped  |
-| Import section (host-function diff)        |      ✅      |         ⚠️ skipped          |  ⚠️ skipped  |
-
-Skipped comparisons are reported as "not available" in the analysis scope rather than silently ignored, so the verdict is never read as broader than what actually ran. The exported interface comparison — the primary safety gate — always runs regardless of input mode.
-
-`--old-spec` cannot be combined with `--contract-id` (RPC already fetches the full WASM).
+To compare against a saved interface without a second WASM file, use `lockfile`
+and `--interface-lockfile` above rather than a hand-built spec file: it is the
+supported way to pin and check an exported interface.
 
 ### Building from source with `--old-crate` / `--new-crate`
 
@@ -600,7 +555,7 @@ Both requirements are checked before the build starts. A missing target produces
 - Cargo's dependency downloads run on first use. Subsequent runs are fast if the Cargo cache is warm.
 - `--locked` is set automatically, so the build respects the crate's `Cargo.lock` and is reproducible.
 - The build always targets `--release` so the Soroban SDK emits the `contractspecv0` custom section that this tool reads.
-- `--old-crate` cannot be combined with `--contract-id` or `--old-spec`. `--new-crate` cannot be combined with `--new-spec`.
+- `--old-crate` cannot be combined with `--contract-id`.
 
 ### Remote HTTPS inputs
 
