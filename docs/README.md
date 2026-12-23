@@ -79,6 +79,7 @@ This folder contains comprehensive guides for using Soroban Upgrade Safeguard. S
 ## GitHub Actions and CI/CD
 
 - [**github-action-examples.md**](github-action-examples.md) — Examples of using the GitHub Action in workflows
+- [**gitlab-code-quality.md**](gitlab-code-quality.md) — Publishing findings as a GitLab Code Quality report in merge requests
 - [**workflow-examples/**](workflow-examples/) — Complete workflow files for different CI/CD scenarios:
   - [**pr-check.yml**](workflow-examples/pr-check.yml) — PR validation workflow
   - [**release-gate.yml**](workflow-examples/release-gate.yml) — Release gating workflow
