@@ -919,8 +919,8 @@ struct Args {
     retire_version: Option<String>,
 
     /// Maximum live historical versions to validate candidate against.
-    #[arg(long, value_name = "N", requires = "lineage_store")]
-    max_live_versions: Option<usize>,
+    #[arg(long, value_name = "N", requires = "lineage_store", value_parser = clap::value_parser!(u32).range(1..))]
+    max_live_versions: Option<u32>,
 
     /// Write an OpenMetrics-format metrics snapshot to this file after the
     /// run completes. The file is written atomically (rename from a temp
@@ -5476,7 +5476,7 @@ fn run_single(
                 )
             };
             if let Some(max_v) = args.max_live_versions {
-                store.policy.max_live_versions = Some(max_v);
+                store.policy.max_live_versions = Some(max_v as usize);
             }
             if let Some(ref ret_v) = args.retire_version {
                 if !store.retire_version(ret_v)? {
