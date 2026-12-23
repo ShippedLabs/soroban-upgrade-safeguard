@@ -180,8 +180,17 @@ impl LineageStore {
         self.validate_integrity()
             .context("Cannot save lineage store with invalid integrity")?;
 
-        let json_bytes =
-            serde_json::to_vec_pretty(self).context("Failed to serialize lineage store to JSON")?;
+        let bytes = if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("toml"))
+        {
+            toml::to_string_pretty(self)
+                .context("Failed to serialize lineage store to TOML")?
+                .into_bytes()
+        } else {
+            serde_json::to_vec_pretty(self).context("Failed to serialize lineage store to JSON")?
+        };
 
         let parent = path.parent().unwrap_or_else(|| Path::new("."));
         fs::create_dir_all(parent)
@@ -200,7 +209,7 @@ impl LineageStore {
         let mut file = fs::File::create(&temp_path).with_context(|| {
             format!("Failed to create temporary file '{}'", temp_path.display())
         })?;
-        file.write_all(&json_bytes)?;
+        file.write_all(&bytes)?;
         file.sync_all()?;
         drop(file);
 

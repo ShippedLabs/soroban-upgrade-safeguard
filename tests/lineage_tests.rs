@@ -84,10 +84,18 @@ fn test_lineage_store_persistence_json_and_toml() {
             .as_nanos()
     ));
     store.save_to_path(&toml_path).unwrap();
+    let toml_content = std::fs::read_to_string(&toml_path).unwrap();
+    assert!(
+        !toml_content.trim_start().starts_with('{'),
+        "a .toml lineage store must be written as TOML, not JSON: {toml_content}"
+    );
+    assert!(toml_content.contains("schema_version"));
 
     let loaded_toml = LineageStore::load_from_path(&toml_path).unwrap();
     assert_eq!(loaded_toml.contract_name, Some("test-contract".to_string()));
     assert_eq!(loaded_toml.records.len(), 2);
+    assert_eq!(loaded_toml.records[0].version_id, "v1.0.0");
+    assert_eq!(loaded_toml.records[1].version_id, "v1.1.0");
 
     let _ = std::fs::remove_file(json_path);
     let _ = std::fs::remove_file(toml_path);
