@@ -538,6 +538,10 @@ struct Args {
     #[arg(long, value_enum, ignore_case = true)]
     format: Option<OutputFormat>,
 
+    /// Write comparison JSON on one line instead of pretty-printed JSON.
+    #[arg(long)]
+    compact: bool,
+
     /// Minimum severity of displayed text findings; counts and exit codes remain unchanged.
     #[arg(long, value_enum, default_value = "info")]
     min_severity: MinimumSeverity,
@@ -4048,6 +4052,7 @@ fn run_batch(
                 args.plain,
                 width,
                 args.redact_paths,
+                args.compact,
                 args.min_severity.as_severity(),
             )?;
             write_report_file(
@@ -4118,6 +4123,7 @@ fn run_batch(
         outputs,
         progress,
         args.min_severity.as_severity(),
+        args.compact,
     )?;
 
     Ok(overall_safe)
@@ -4575,6 +4581,7 @@ fn render_pair_outputs(
         plain,
         width,
         args.redact_paths,
+        args.compact,
         Some(&pair.name),
         progress,
         args.min_severity.as_severity(),
@@ -4589,6 +4596,7 @@ fn render_pair_outputs(
             plain,
             width,
             args.redact_paths,
+            args.compact,
             args.min_severity.as_severity(),
         )?;
         write_report_file(
@@ -4752,6 +4760,7 @@ fn render_gap_outputs(
         args.plain,
         width,
         args.redact_paths,
+        args.compact,
         Some(gap_name),
         progress,
         args.min_severity.as_severity(),
@@ -4766,6 +4775,7 @@ fn render_gap_outputs(
             args.plain,
             width,
             args.redact_paths,
+            args.compact,
             args.min_severity.as_severity(),
         )?;
         write_report_file(
@@ -4898,6 +4908,7 @@ fn render_batch_summary(
     outputs: &[OutputSpec],
     progress: &dyn Fn(String),
     min_severity: &diff::Severity,
+    compact: bool,
 ) -> Result<()> {
     let BatchSummary {
         results,
@@ -4999,7 +5010,11 @@ fn render_batch_summary(
                         .expect("batch_json is constructed as an object")
                         .insert("new_only".to_string(), serde_json::Value::Array(listed));
                 }
-                serde_json::to_string_pretty(&batch_json)?
+                if compact {
+                    serde_json::to_string(&batch_json)?
+                } else {
+                    serde_json::to_string_pretty(&batch_json)?
+                }
             }
             OutputFormat::Markdown => {
                 let mut markdown = String::new();
@@ -5664,6 +5679,7 @@ fn run_single(
             args.plain,
             resolve_text_width(args.width, std::io::stdout().is_terminal()),
             args.redact_paths,
+            args.compact,
             None,
             progress,
             args.min_severity.as_severity(),
@@ -5802,6 +5818,7 @@ fn render_to_outputs(
     plain: bool,
     width: Option<usize>,
     redact: bool,
+    compact: bool,
     contract_name: Option<&str>,
     progress: &dyn Fn(String),
     min_severity: &diff::Severity,
@@ -5815,6 +5832,7 @@ fn render_to_outputs(
             plain,
             width,
             redact,
+            compact,
             min_severity,
         )?;
         emit_output(output, &content)?;
@@ -5917,6 +5935,7 @@ fn render_single(
     plain: bool,
     width: Option<usize>,
     redact: bool,
+    compact: bool,
     min_severity: &diff::Severity,
 ) -> Result<String> {
     // JSON carries the severity as a field rather than as a marker glyph, and
@@ -5930,7 +5949,13 @@ fn render_single(
         renderable.redact_local_paths();
     }
     match format {
-        OutputFormat::Json => Ok(serde_json::to_string_pretty(&renderable)?),
+        OutputFormat::Json => {
+            if compact {
+                Ok(serde_json::to_string(&renderable)?)
+            } else {
+                Ok(serde_json::to_string_pretty(&renderable)?)
+            }
+        }
         OutputFormat::Markdown => {
             let markdown = renderable.to_markdown_explained(min_severity, explain);
             Ok(destyle_text(markdown, ascii, plain))

@@ -96,6 +96,7 @@ This compares the old build (`v1.wasm`) against the new build (`v2.wasm`) and re
 - **Event Schema Analysis**: Heuristically identifies event-related types and ensures their structure remains backwards compatible for indexers.
 - **Cascading Break Detection**: Uses dependency graphing to track how a change in a low-level type affects all parent structures.
 - **Rich CLI Output**: Beautiful, color-coded reports with actionable severity levels (Critical, Warning, Info).
+- **Optional Watch Mode**: Re-run comparisons automatically. This feature is optional and requires `--features watch` when building or installing.
 - **CI/CD Friendly**: Exits with a non-zero code if critical breaking changes are detected.
 - **Suppression Config**: Acknowledge known, intentional breaking changes (e.g. a planned migration) in a `.safeguard.toml` so they no longer fail the run — while still listing them in the report.
 - **Interface Hash**: A stable, order-independent SHA-256 over the normalised spec. Two builds with the same hash expose the same interface, which makes it a cheap cache key and a direct answer to "did this change the interface?".
@@ -206,6 +207,8 @@ flags.
 | `preflight` | Checks RPC connectivity and the JSON-RPC response format without fetching any contract code | [RPC security checklist](docs/rpc-security-checklist.md) |
 | `print-schema` | Prints JSON Schemas for reports, configs, manifests, or editor completion | [Printing JSON schemas and completion](#printing-json-schemas-and-completion) |
 | `doctor` | Reports the tool version, enabled features, cache directories, and resolved configuration | [Diagnosing a misbehaving run](#diagnosing-a-misbehaving-run-doctor) |
+| `categories` | Lists finding categories and their descriptions | [Listing finding categories](#listing-finding-categories) |
+| `fuzz-minimize` | Minimizes a crashing or failing input with coverage-guided fuzzing | [`fuzz-minimize --help`](docs/contributing.md#fuzzing) |
 
 `stream` also accepts two flags that control how jobs are processed:
 
@@ -1545,6 +1548,12 @@ soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm -vv --format json
 
 ### Watch mode
 
+Watch mode is optional. Install or build it with the `watch` Cargo feature:
+
+```bash
+cargo install --path . --features watch
+```
+
 Re-run the comparison automatically when input files change:
 
 ```bash
@@ -1948,7 +1957,7 @@ Watch mode (`--watch`) keeps the process running regardless of comparison verdic
 
 What the tool does not cover today:
 
-- **Resource `[limits]` are not enforced.** In batch manifests the `[limits]` table is resolved and reported only, and the main comparison pipeline does not thread a `.safeguard.toml` `[limits]` table into live WASM parsing. See [Batch Manifests](docs/batch_manifests.md#schema) and [Policy Bundles](docs/policy-bundles.md#scope-of-this-pass).
+- **Resource `[limits]` are enforced in batch manifests, but not in single comparisons.** Batch mode applies `[limits]` from the manifest through `parser::enforce_limits`. A `[limits]` table in `.safeguard.toml` is not applied to single comparisons. See [Batch Manifests](docs/batch_manifests.md#schema).
 - **`[[dependencies]]` in a batch manifest is not propagated.** It parses and appears in provenance, but cross-contract propagation is not wired up. See [Batch Manifests](docs/batch_manifests.md#what-is-not-wired-up).
 - **Batch mode compares local files only.** Per-pair RPC settings and storage schemas are not supported. See [Batch Manifests](docs/batch_manifests.md#what-is-not-wired-up).
 - **A new artifact with no old counterpart is not compared.** In a directory comparison it is listed as a warning and does not affect the verdict. See [Comparing two directories of builds](#comparing-two-directories-of-builds).
