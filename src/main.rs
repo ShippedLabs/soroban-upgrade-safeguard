@@ -629,6 +629,7 @@ struct Args {
     strict: bool,
 
     /// Do not color output
+    /// Disable colored terminal output (also honors the NO_COLOR environment variable)
     #[arg(long)]
     no_color: bool,
 
@@ -1099,6 +1100,7 @@ struct LintArgs {
     #[arg(long, value_name = "PATH")]
     output: Option<PathBuf>,
 
+    /// Disable colored terminal output (also honors the NO_COLOR environment variable)
     #[arg(long)]
     no_color: bool,
 }
@@ -1328,6 +1330,7 @@ struct RenderArgs {
     explain: bool,
 
     /// Do not color output
+    /// Disable colored terminal output (also honors the NO_COLOR environment variable)
     #[arg(long)]
     no_color: bool,
 
@@ -1476,6 +1479,7 @@ struct PreflightArgs {
     format: PreflightFormat,
 
     /// Do not color output
+    /// Disable colored terminal output (also honors the NO_COLOR environment variable)
     #[arg(long)]
     no_color: bool,
 
@@ -1527,6 +1531,7 @@ struct CategoriesArgs {
     severity: Option<MinimumSeverity>,
 
     /// Do not color output.
+    /// Disable colored terminal output (also honors the NO_COLOR environment variable)
     #[arg(long)]
     no_color: bool,
 
@@ -1561,6 +1566,7 @@ struct DoctorArgs {
     search_parent_config: bool,
 
     /// Do not color output.
+    /// Disable colored terminal output (also honors the NO_COLOR environment variable)
     #[arg(long)]
     no_color: bool,
 
