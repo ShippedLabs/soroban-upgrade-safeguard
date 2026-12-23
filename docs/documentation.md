@@ -1156,11 +1156,9 @@ If two sections define the same type name differently, the analysis model contai
 
 The tool compares every pair of definitions that share a name and kind using their serialized XDR bytes:
 
-- **Conflicting duplicates** (same name, different bytes) produce a **`Spec Entry Conflict`** finding at `Critical` severity. The run is marked `is_safe: false` and exits with code 1. This is true regardless of which side carries the duplicate (old or new) and regardless of whether `--compat-duplicates` is set.
+- **Conflicting duplicates** (same name, different bytes) produce a **`Spec Entry Conflict`** finding at `Critical` severity. The run is marked `is_safe: false` and exits with code 1. This is true regardless of which side carries the duplicate (old or new).
 
-- **Identical duplicates** (same name, byte-identical bytes) produce a **`Spec Entry Duplicate`** finding. The severity depends on the mode:
-  - **Default mode**: `Warning`. The WASM is non-canonical and the condition is suspicious.
-  - **Compat mode** (`--compat-duplicates`): `Info`. Legitimate toolchains that historically emit split sections with identical entries can set this flag to suppress the warning without hiding genuine conflicts.
+- **Identical duplicates** (same name, byte-identical bytes) produce a **`Spec Entry Duplicate`** finding at `Warning` severity. The WASM is non-canonical and the condition is suspicious, even though the duplicate entries agree.
 
 The first encountered definition is always the one used for comparison. The policy is deterministic and independent of `HashMap` iteration order.
 
@@ -1180,16 +1178,6 @@ The `scope` object in JSON output always reflects the duplicate status:
 ```
 
 `old_spec_section_count` and `new_spec_section_count` give the raw number of `contractspecv0` sections found in each binary. `old_duplicate_names` and `new_duplicate_names` list every entry name that appeared more than once (across all kinds), sorted for stable output. These fields are always present; the name lists are omitted from JSON when empty.
-
-### Compat mode
-
-Some older SDK versions emit two `contractspecv0` sections with identical entries. To handle those WASMs without failing, pass `--compat-duplicates`:
-
-```bash
-soroban-upgrade-safeguard old.wasm new.wasm --compat-duplicates
-```
-
-In compat mode, identical duplicates become informational and no longer cause a `Warning`. Conflicting duplicates remain `Critical` regardless — a difference in definitions cannot be safely ignored in any mode.
 
 ### Coverage
 
