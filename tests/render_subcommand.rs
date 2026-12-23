@@ -99,8 +99,7 @@ fn text_is_the_default_format() {
 
 #[test]
 fn render_min_severity_hides_info_details_but_keeps_counts() {
-    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/real_world_corpus/wasm");
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/real_world_corpus/wasm");
     let output = bin()
         .arg(corpus.join("blend_pool_v1.wasm"))
         .arg(corpus.join("blend_pool_v2.wasm"))

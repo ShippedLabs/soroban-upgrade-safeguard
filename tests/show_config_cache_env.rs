@@ -22,7 +22,12 @@ fn show_config(extra: &[&str], remote_env: Option<&str>, oci_env: Option<&str>) 
     }
 
     let output = command.output().expect("failed to run binary");
-    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     serde_json::from_slice(&output.stdout).expect("stdout was not valid JSON")
 }
 
@@ -37,22 +42,36 @@ fn source(config: &Value, section: &str) -> String {
 fn cache_variables_are_labelled_env() {
     let config = show_config(&[], Some("env-remote-cache"), Some("env-oci-cache"));
 
-    assert!(source(&config, "remote_fetch").starts_with("env"), "{config}");
+    assert!(
+        source(&config, "remote_fetch").starts_with("env"),
+        "{config}"
+    );
     assert!(source(&config, "oci_fetch").starts_with("env"), "{config}");
-    assert_eq!(config["remote_fetch"]["cache_dir"]["value"], "env-remote-cache");
+    assert_eq!(
+        config["remote_fetch"]["cache_dir"]["value"],
+        "env-remote-cache"
+    );
     assert_eq!(config["oci_fetch"]["cache_dir"]["value"], "env-oci-cache");
 }
 
 #[test]
 fn the_matching_flag_changes_the_label_to_cli() {
     let config = show_config(
-        &["--remote-cache-dir", "cli-remote-cache", "--oci-cache-dir", "cli-oci-cache"],
+        &[
+            "--remote-cache-dir",
+            "cli-remote-cache",
+            "--oci-cache-dir",
+            "cli-oci-cache",
+        ],
         Some("env-remote-cache"),
         Some("env-oci-cache"),
     );
 
     assert_eq!(source(&config, "remote_fetch"), "cli");
     assert_eq!(source(&config, "oci_fetch"), "cli");
-    assert_eq!(config["remote_fetch"]["cache_dir"]["value"], "cli-remote-cache");
+    assert_eq!(
+        config["remote_fetch"]["cache_dir"]["value"],
+        "cli-remote-cache"
+    );
     assert_eq!(config["oci_fetch"]["cache_dir"]["value"], "cli-oci-cache");
 }

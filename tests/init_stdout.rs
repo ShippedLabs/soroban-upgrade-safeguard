@@ -17,7 +17,11 @@ fn init_stdout_emits_parseable_config_without_writing_a_file() {
         .arg(root.join("tests/wasm/v2.wasm"))
         .output()
         .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let config = String::from_utf8(output.stdout).unwrap();
     assert!(config.starts_with("# Auto-generated suppression config"));
     SuppressionConfig::from_toml_str(&config).unwrap();

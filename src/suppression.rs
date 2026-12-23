@@ -583,7 +583,10 @@ impl SuppressionConfig {
             })
             .collect();
         if table.contains_key("complexity_budget") {
-            notes.push("[[complexity_budget]] is not enforced by the CLI; its entries are ignored".to_string());
+            notes.push(
+                "[[complexity_budget]] is not enforced by the CLI; its entries are ignored"
+                    .to_string(),
+            );
         }
         notes
     }

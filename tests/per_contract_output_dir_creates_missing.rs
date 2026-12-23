@@ -14,10 +14,8 @@ fn wasm(name: &str) -> PathBuf {
 
 #[test]
 fn per_contract_output_dir_is_created_when_missing() {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "per-contract-dir-created-{}",
-        std::process::id()
-    ));
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("per-contract-dir-created-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let old_dir = root.join("old");
     let new_dir = root.join("new");
@@ -30,7 +28,10 @@ fn per_contract_output_dir_is_created_when_missing() {
 
     // Neither `out` nor `out/sub` exists before the run.
     let output_dir = root.join("out").join("sub");
-    assert!(!output_dir.exists(), "output dir must not exist before the run");
+    assert!(
+        !output_dir.exists(),
+        "output dir must not exist before the run"
+    );
 
     let output = Command::new(env!("CARGO_BIN_EXE_soroban-upgrade-safeguard"))
         .arg("--old-dir")
@@ -49,7 +50,10 @@ fn per_contract_output_dir_is_created_when_missing() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    assert!(output_dir.is_dir(), "output dir was not created\n{combined}");
+    assert!(
+        output_dir.is_dir(),
+        "output dir was not created\n{combined}"
+    );
     for name in ["x.json", "y.json"] {
         let path = output_dir.join(name);
         let text = std::fs::read_to_string(&path)

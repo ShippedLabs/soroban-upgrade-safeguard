@@ -26,7 +26,11 @@ fn run_with_stdin(subcommand: &str, stdin_bytes: &[u8]) -> (i32, String, String)
     let output = child.wait_with_output().expect("failed to wait on binary");
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    (output.status.code().expect("terminated by signal"), stdout, stderr)
+    (
+        output.status.code().expect("terminated by signal"),
+        stdout,
+        stderr,
+    )
 }
 
 #[test]

@@ -60,11 +60,8 @@ fn lineage_record_with_empty_wasm_hash_is_rejected() {
     }
 
     // Write the corrupted store back
-    fs::write(
-        &lineage_path,
-        serde_json::to_string_pretty(&store).unwrap(),
-    )
-    .expect("failed to write corrupted store");
+    fs::write(&lineage_path, serde_json::to_string_pretty(&store).unwrap())
+        .expect("failed to write corrupted store");
 
     // Attempt to run a comparison with the empty wasm_hash store
     let output = bin()

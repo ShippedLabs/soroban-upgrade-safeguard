@@ -42,7 +42,11 @@ fn lists_live_and_retired_versions_without_wasm_inputs() {
         .output()
         .expect("failed to run lineage listing");
 
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         "VERSION_ID\tORDER\tSTATUS\tINTERFACE_HASH\n\

@@ -36,7 +36,9 @@ fn lint_github_actions_emits_warning_annotations() {
     ]);
     let annotations = String::from_utf8(output.stdout).unwrap();
     assert!(output.status.success());
-    assert!(annotations.lines().any(|line| line.starts_with("::warning::")));
+    assert!(annotations
+        .lines()
+        .any(|line| line.starts_with("::warning::")));
     assert!(annotations.lines().all(|line| line.starts_with("::")));
 }
 

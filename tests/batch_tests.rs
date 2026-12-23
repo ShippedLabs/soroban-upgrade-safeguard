@@ -52,8 +52,14 @@ fn directory_scan_pairs_nested_paths_and_excludes_nested_artifacts() {
         .output()
         .unwrap();
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.contains("Loaded 1 pair(s) for comparison."), "{stdout}");
-    assert!(stdout.contains("Comparing contract pair: sub/z"), "{stdout}");
+    assert!(
+        stdout.contains("Loaded 1 pair(s) for comparison."),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("Comparing contract pair: sub/z"),
+        "{stdout}"
+    );
     assert!(stdout.contains("Skipped 2 .wasm artifact(s)"), "{stdout}");
 }
 

@@ -2011,7 +2011,11 @@ fn run_doctor(args: &DoctorArgs) -> Result<()> {
                     .flatten()
                     .map(|path| (path, ConfigSource::AncestorSearch))
             };
-            (SuppressionConfig::default(), source, Some(format!("{err:#}")))
+            (
+                SuppressionConfig::default(),
+                source,
+                Some(format!("{err:#}")),
+            )
         }
     };
 
@@ -2212,7 +2216,9 @@ fn render_doctor_text(
             val.to_string_lossy()
         ));
     }
-    if let Some(val) = std::env::var_os(soroban_upgrade_safeguard::metadata_cache::CACHE_DIR_ENV_VAR) {
+    if let Some(val) =
+        std::env::var_os(soroban_upgrade_safeguard::metadata_cache::CACHE_DIR_ENV_VAR)
+    {
         out.push_str(&format!(
             "  {}={}\n",
             soroban_upgrade_safeguard::metadata_cache::CACHE_DIR_ENV_VAR,
@@ -3132,7 +3138,8 @@ fn run_render(args: &RenderArgs) -> Result<()> {
             format!("{text}\n")
         }
         RenderFormat::Markdown => {
-            let markdown = report.to_markdown_explained(args.min_severity.as_severity(), args.explain);
+            let markdown =
+                report.to_markdown_explained(args.min_severity.as_severity(), args.explain);
             let markdown = destyle_text(markdown, args.ascii, args.plain);
             format!("{markdown}\n")
         }
@@ -3477,13 +3484,14 @@ fn main() -> Result<()> {
 
     if args.clear_remote_cache || args.clear_oci_cache || args.clear_metadata_cache {
         let mut failed = false;
-        let mut report_clear = |label: &str, dir: &Path, result: std::io::Result<()>| {
-            match result {
-                Ok(()) => log.progress(format_args!("Cleared {label} at '{}'", dir.display())),
-                Err(err) => {
-                    eprintln!("error: Failed to clear {label} at '{}': {err}", dir.display());
-                    failed = true;
-                }
+        let mut report_clear = |label: &str, dir: &Path, result: std::io::Result<()>| match result {
+            Ok(()) => log.progress(format_args!("Cleared {label} at '{}'", dir.display())),
+            Err(err) => {
+                eprintln!(
+                    "error: Failed to clear {label} at '{}': {err}",
+                    dir.display()
+                );
+                failed = true;
             }
         };
 
@@ -5389,7 +5397,9 @@ fn run_single(
         merged
     });
     let suppressions: &SuppressionConfig = owned_suppressions.as_ref().unwrap_or(suppressions);
-    let policy_bundle_provenance = verified_bundle.as_ref().map(|verified| &verified.provenance);
+    let policy_bundle_provenance = verified_bundle
+        .as_ref()
+        .map(|verified| &verified.provenance);
 
     let run_comparison = |progress: &dyn Fn(String)| -> Result<bool> {
         let log = DiagnosticLog::new(args, true);
@@ -6181,8 +6191,7 @@ fn run_watch_mode(
         // Keep the last cycle number and verdict from the document on disk, so
         // a supervisor reading the shutdown document can still see them.
         let previous = std::fs::read_to_string(path).ok().and_then(|text| {
-            serde_json::from_str::<soroban_upgrade_safeguard::watch_status::WatchStatus>(&text)
-                .ok()
+            serde_json::from_str::<soroban_upgrade_safeguard::watch_status::WatchStatus>(&text).ok()
         });
         if let Some(previous) = previous {
             status.cycle = previous.cycle;
@@ -6901,7 +6910,11 @@ fn run_show_config(args: &Args) -> Result<()> {
         "color".to_string(),
         setting(
             format!("{:?}", args.color.unwrap_or_default()).to_lowercase(),
-            if args.color.is_some() { "cli" } else { "default" },
+            if args.color.is_some() {
+                "cli"
+            } else {
+                "default"
+            },
         ),
     );
     output.insert(
@@ -8383,8 +8396,12 @@ mod tests {
 
     #[test]
     fn output_name_template_without_output_dir_is_a_clap_error_naming_the_dir_flag() {
-        let err = Args::try_parse_from(["prog", "--per-contract-output-name-template", "{name}_x.{ext}"])
-            .expect_err("the template must require --per-contract-output-dir");
+        let err = Args::try_parse_from([
+            "prog",
+            "--per-contract-output-name-template",
+            "{name}_x.{ext}",
+        ])
+        .expect_err("the template must require --per-contract-output-dir");
         assert_eq!(err.exit_code(), 2);
         assert!(
             err.to_string().contains("--per-contract-output-dir"),
