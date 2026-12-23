@@ -39,6 +39,7 @@ This compares the old build (`v1.wasm`) against the new build (`v2.wasm`) and re
 - [Usage](#usage) for detailed command-line options, strict mode, and output formats
 - [Choosing an Input Source](docs/choosing-an-input-source.md) for RPC, HTTPS, and OCI input sources
 - [Documentation](docs/documentation.md) for how the analysis works
+- [GitLab Code Quality](docs/gitlab-code-quality.md) for publishing findings to GitLab merge requests
 ## Table of Contents
 
 - [Features](#features)
