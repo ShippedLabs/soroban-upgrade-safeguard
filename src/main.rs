@@ -1680,6 +1680,7 @@ fn run_extract(args: &ExtractArgs) -> Result<()> {
             &|line| {
                 eprintln!("{line}");
             },
+            false,
         )?,
         (None, Some(contract_id)) => {
             let rpc_url = args
@@ -2560,6 +2561,7 @@ fn run_lockfile(args: &LockfileArgs) -> Result<()> {
         &|line| {
             eprintln!("{line}");
         },
+        false,
     )
     .map_err(|error| anyhow::anyhow!("Failed to load '{}': {error}", args.wasm.display()))?;
     let metadata = parser::extract_metadata(&build.bytes)
@@ -2674,6 +2676,7 @@ fn run_lint(args: &LintArgs) -> Result<()> {
             &|line| {
                 eprintln!("{line}");
             },
+            false,
         )?,
         (None, Some(contract_id)) => {
             let rpc_url = args
@@ -3731,19 +3734,9 @@ fn main() -> Result<()> {
     // lose one of its reports should not first spend time on the comparison.
     validate_output_destinations(&outputs)?;
 
-    let has_non_stdout = outputs.iter().any(|o| o.path.is_some());
-    // Decorative progress goes to stderr when stdout is clean (JSON/Markdown to file
-    // or when stdout format would produce a clean document), or when any file output
-    // is requested alongside stdout in a clean format.
-    let stdout_is_clean = outputs.iter().any(|o| {
-        o.path.is_none()
-            && matches!(
-                o.format,
-                OutputFormat::Json | OutputFormat::Markdown | OutputFormat::GithubActions
-            )
-    });
-    let clean_stdout = stdout_is_clean || has_non_stdout;
-    let log = DiagnosticLog::new(&args, clean_stdout);
+    // Always send progress to stderr to keep stdout clean for machine-readable output.
+    // This matches user expectations for CLI tools where stderr carries progress/logs.
+    let log = DiagnosticLog::new(&args, true);
     let progress = |line: String| log.progress(line);
 
     let (suppressions, config_source) = load_suppressions(
@@ -4408,6 +4401,7 @@ fn compare_batch_pair(
             oci_config,
             args.no_symlinks,
             progress,
+            args.redact_paths,
         ),
         load_wasm_input(
             &pair.new,
@@ -4415,6 +4409,7 @@ fn compare_batch_pair(
             oci_config,
             args.no_symlinks,
             progress,
+            args.redact_paths,
         ),
     ) {
         (Ok(old_wasm), Ok(new_wasm)) => {
@@ -4470,6 +4465,7 @@ fn compare_batch_pair(
                             lineage_store: None,
                             contract: Some(contract_name.as_str()),
                             complexity_budget: None,
+                            redact_paths: args.redact_paths,
                         },
                         progress,
                         &log,
@@ -5463,6 +5459,7 @@ fn run_single(
             &oci_config,
             args.no_symlinks,
             progress,
+            args.redact_paths,
         )?;
         use_metadata_cache(&new, &mc_config, &mut mc_stats);
 
@@ -5549,6 +5546,7 @@ fn run_single(
                     &oci_config,
                     args.no_symlinks,
                     progress,
+                    args.redact_paths,
                 )?;
                 use_metadata_cache(&old, &mc_config, &mut mc_stats);
                 old
@@ -5588,6 +5586,7 @@ fn run_single(
                     lineage_store: store_opt.as_ref(),
                     contract: contract_name.as_deref(),
                     complexity_budget: None,
+                    redact_paths: args.redact_paths,
                 },
                 progress,
                 &log,
@@ -5856,6 +5855,19 @@ fn json_path(path: &Path, redact: bool) -> serde_json::Value {
         return serde_json::Value::String(format!("<redacted>/{file_name}"));
     }
     serde_json::Value::String(display)
+}
+
+/// Redact a path string for progress output when `--redact-paths` is set.
+/// Replaces the directory component with `<redacted>`, keeping only the file name.
+fn redact_path_string(path: &str, redact: bool) -> String {
+    if !redact {
+        return path.to_string();
+    }
+    let file_name = path
+        .rsplit(['/', '\\'])
+        .find(|segment| !segment.is_empty())
+        .unwrap_or(path);
+    format!("<redacted>/{file_name}")
 }
 
 fn json_path_opt(path: Option<&Path>, redact: bool) -> serde_json::Value {
@@ -6305,6 +6317,7 @@ fn load_wasm_input(
     oci_config: &OciFetchConfig,
     reject_symlinks: bool,
     progress: &dyn Fn(String),
+    redact: bool,
 ) -> Result<loader::WasmModule> {
     if is_stdin_wasm_path(path) {
         let mut stdin = std::io::stdin().lock();
@@ -6349,10 +6362,9 @@ fn load_wasm_input(
     }
     let module = loader::load_wasm_with_policy(path, reject_symlinks)?;
     if let Some(symlink) = &module.symlink {
-        progress(format!(
-            "🔗 Symlink input: {} -> {}",
-            symlink.requested, symlink.resolved
-        ));
+        let requested = redact_path_string(&symlink.requested, redact);
+        let resolved = redact_path_string(&symlink.resolved, redact);
+        progress(format!("🔗 Symlink input: {} -> {}", requested, resolved));
     }
     Ok(module)
 }
@@ -6440,6 +6452,9 @@ struct ContractComparison<'a> {
     /// Complexity budgets for the WASM code section. `None` skips profiling.
     complexity_budget:
         Option<&'a soroban_upgrade_safeguard::wasm_complexity::ComplexityBudgetConfig>,
+    /// When true, directory components of paths in progress output are
+    /// replaced with `<redacted>`, keeping only the file name.
+    redact_paths: bool,
 }
 
 struct PairStorageSchemas {
@@ -6503,6 +6518,7 @@ fn compare_contracts(
         lineage_store,
         contract,
         complexity_budget,
+        redact_paths,
     } = comparison;
     log.sections("Old", old_bytes);
     log.sections("New", new_bytes);
@@ -6518,10 +6534,11 @@ fn compare_contracts(
         ),
     );
     log.timing("Parsing old contract", parse_start);
+    let old_display = redact_path_string(old_path, *redact_paths);
     progress(format!(
         "  {} {} ({} bytes)",
         "✅ Old:".green().bold(),
-        old_path,
+        old_display,
         old_bytes.len()
     ));
     progress(format!("     ├─ {}", old_spec.summary().dimmed()));
@@ -6542,10 +6559,11 @@ fn compare_contracts(
         ),
     );
     log.timing("Parsing new contract", parse_start);
+    let new_display = redact_path_string(new_path, *redact_paths);
     progress(format!(
         "  {} {} ({} bytes)",
         "✅ New:".green().bold(),
-        new_path,
+        new_display,
         new_bytes.len()
     ));
     progress(format!("     ├─ {}", new_spec.summary().dimmed()));

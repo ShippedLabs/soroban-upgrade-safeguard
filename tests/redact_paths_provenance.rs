@@ -438,6 +438,124 @@ fn redact_paths_in_text_output_also_redacts_symlinks() {
     );
 }
 
+#[test]
+fn redact_paths_progress_lines_on_stderr() {
+    // Tests that --redact-paths redacts the "Old:" and "New:" progress
+    // lines printed to stderr during the loading phase.
+    let dir = temp_dir("redact-progress-lines");
+    let link = dir.join("new.wasm");
+    symlink(wasm("v1.wasm"), &link).expect("failed to create symlink");
+
+    let run = run(&[
+        wasm("v1.wasm").to_str().unwrap(),
+        link.to_str().unwrap(),
+        "--redact-paths",
+    ]);
+
+    assert_eq!(
+        run.code,
+        Some(0),
+        "comparison must succeed, stderr:\n{}",
+        run.stderr
+    );
+
+    // Progress lines on stderr must show redacted paths
+    assert!(
+        run.stderr.contains("<redacted>/v1.wasm"),
+        "stderr progress lines must show redacted paths, got:\n{}",
+        run.stderr
+    );
+
+    // Must not contain the actual absolute directory path
+    let actual_target = std::fs::canonicalize(wasm("v1.wasm")).unwrap();
+    let actual_dir = actual_target.parent().unwrap().to_string_lossy();
+
+    assert!(
+        !run.stderr.contains(&*actual_dir),
+        "stderr must not contain actual directory paths: {actual_dir}"
+    );
+}
+
+#[test]
+fn redact_paths_progress_lines_without_flag_shows_full_path() {
+    // Without --redact-paths, progress lines should show the full path.
+    let dir = temp_dir("no-redact-progress-lines");
+    let link = dir.join("new.wasm");
+    symlink(wasm("v1.wasm"), &link).expect("failed to create symlink");
+
+    let run = run(&[wasm("v1.wasm").to_str().unwrap(), link.to_str().unwrap()]);
+
+    assert_eq!(
+        run.code,
+        Some(0),
+        "comparison must succeed, stderr:\n{}",
+        run.stderr
+    );
+
+    // Progress lines on stderr must show the actual path
+    let actual_target = std::fs::canonicalize(wasm("v1.wasm")).unwrap();
+    let normalized_actual = crate::loader::normalize_path_display(&actual_target.to_string_lossy());
+
+    assert!(
+        run.stderr.contains(&normalized_actual),
+        "stderr must contain actual path when not redacted, got:\n{}",
+        run.stderr
+    );
+
+    // Must not contain redacted label
+    assert!(
+        !run.stderr.contains("<redacted>"),
+        "stderr must not contain redacted label when flag is not set, got:\n{}",
+        run.stderr
+    );
+}
+
+#[test]
+fn redact_paths_progress_lines_batch_mode() {
+    // Test batch mode progress lines are also redacted.
+    let old_dir = temp_dir("redact-batch-old");
+    let new_dir = temp_dir("redact-batch-new");
+    std::fs::copy(wasm("v1.wasm"), old_dir.join("contract.wasm")).unwrap();
+    std::fs::copy(wasm("v1.wasm"), new_dir.join("contract.wasm")).unwrap();
+
+    let run = run(&[
+        "--old-dir",
+        old_dir.to_str().unwrap(),
+        "--new-dir",
+        new_dir.to_str().unwrap(),
+        "--redact-paths",
+    ]);
+
+    assert_eq!(
+        run.code,
+        Some(0),
+        "batch comparison must succeed, stderr:\n{}",
+        run.stderr
+    );
+
+    // Progress lines on stderr must show redacted paths
+    assert!(
+        run.stderr.contains("<redacted>/contract.wasm"),
+        "batch mode stderr progress lines must show redacted paths, got:\n{}",
+        run.stderr
+    );
+
+    // Must not contain the actual absolute directory path
+    let actual_old = std::fs::canonicalize(old_dir).unwrap();
+    let actual_new = std::fs::canonicalize(new_dir).unwrap();
+    let actual_old_str = actual_old.to_string_lossy().to_string();
+    let actual_new_str = actual_new.to_string_lossy().to_string();
+
+    assert!(
+        !run.stderr.contains(&actual_old_str),
+        "stderr must not contain actual old directory path"
+    );
+    assert!(
+        !run.stderr.contains(&actual_new_str),
+        "stderr must not contain actual new directory path"
+    );
+}
+
 // Add module path for normalize_path_display helper
 mod loader {
     pub fn normalize_path_display(path: &str) -> String {
