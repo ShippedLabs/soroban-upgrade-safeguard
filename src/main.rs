@@ -3232,6 +3232,9 @@ fn run_upgrade_report(args: &UpgradeReportArgs) -> Result<()> {
 fn run_init(args: &InitArgs) -> Result<()> {
     let config_path = &args.output;
 
+    // A directory can never be a config file; report it before the --force hint.
+    ensure_not_a_directory(config_path, DEFAULT_CONFIG_FILE)?;
+
     // Never replace an input build, even with --force.
     for input in [&args.old, &args.new].into_iter().flatten() {
         ensure_output_is_not_input(config_path, input)?;
@@ -5948,12 +5951,12 @@ fn render_single(
 /// Reject an output destination that already exists as a directory. Without
 /// this the write fails deep inside the rename with a generic filesystem
 /// error that never mentions what the user actually needs to change.
-fn ensure_not_a_directory(path: &Path) -> Result<()> {
+fn ensure_not_a_directory(path: &Path, suggested_file_name: &str) -> Result<()> {
     if path.is_dir() {
         anyhow::bail!(
             "Output path '{}' is a directory. Provide a file path instead, for example '{}'.",
             path.display(),
-            path.join("report.json").display()
+            path.join(suggested_file_name).display()
         );
     }
     Ok(())
@@ -5991,7 +5994,7 @@ fn ensure_output_is_not_input(output: &Path, input: &Path) -> Result<()> {
 }
 
 fn write_atomically(path: &Path, content: &[u8]) -> Result<()> {
-    ensure_not_a_directory(path)?;
+    ensure_not_a_directory(path, "report.json")?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
