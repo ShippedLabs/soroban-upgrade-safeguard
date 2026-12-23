@@ -114,3 +114,35 @@ fn record_version_with_lineage_store_is_still_accepted() {
     );
     let _ = std::fs::remove_file(&store_path);
 }
+
+#[test]
+fn max_live_versions_zero_is_rejected() {
+    let store_path = std::env::temp_dir().join(format!(
+        "safeguard-lineage-zero-{}.json",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&store_path);
+
+    let old = wasm("v1.wasm");
+    let new = wasm("v2.wasm");
+    let (code, _stdout, stderr) = run(&[
+        &old,
+        &new,
+        "--lineage-store",
+        store_path.to_str().unwrap(),
+        "--max-live-versions",
+        "0",
+        "--quiet",
+    ]);
+
+    assert_eq!(code, 2, "--max-live-versions 0 must be rejected: {stderr}");
+    assert!(
+        stderr.contains("--max-live-versions"),
+        "error must name --max-live-versions: {stderr}"
+    );
+    assert!(
+        stderr.contains("zero") || stderr.contains("0"),
+        "error must mention zero: {stderr}"
+    );
+    let _ = std::fs::remove_file(&store_path);
+}

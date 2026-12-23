@@ -3,7 +3,7 @@
 use crate::contract_migration::{FindingCoverage, MigrationDiagnostic, MigrationStatus};
 use crate::diff::{DiffReport, Finding, Severity};
 use crate::interface_hash::InterfaceHash;
-use crate::render::{RenderableReport, REPORT_SCHEMA_VERSION};
+use crate::render::{LineageSummary, RenderableReport, REPORT_SCHEMA_VERSION};
 use crate::suppression::SuppressionConfig;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -2068,7 +2068,9 @@ impl SafetyReport {
             empirical_findings: self.empirical_findings.clone(),
             snapshot_integrity: self.snapshot_integrity.clone(),
             impact_graph: self.impact_graph.clone(),
-            lineage_versions_checked: self.lineage_versions_checked,
+            lineage: self.lineage_versions_checked.map(|v| LineageSummary {
+                historical_versions_checked: v,
+            }),
             policy_bundle: self.policy_bundle.clone(),
             budget_violations: self.budget_violations.clone(),
             migration: None,

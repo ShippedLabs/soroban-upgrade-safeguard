@@ -80,6 +80,18 @@ pub struct SeverityCounts {
     pub info: usize,
 }
 
+/// Summary of lineage validation results, present only when `--lineage-store`
+/// was given.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct LineageSummary {
+    /// How many live historical versions lineage validation actually checked
+    /// the candidate against. `0` means the candidate passed *vacuously*
+    /// (nothing in history was compared against it, typically
+    /// `--max-live-versions 0`), not that history was checked and found
+    /// compatible — see `docs/lineage-walkthrough.md`.
+    pub historical_versions_checked: usize,
+}
+
 /// Errors from reading a saved JSON report.
 #[derive(Debug)]
 pub enum RenderError {
@@ -193,14 +205,10 @@ pub struct RenderableReport {
     /// requested it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub impact_graph: Option<crate::impact_graph::ImpactGraph>,
-    /// How many live historical versions lineage validation actually
-    /// checked the candidate against, present only when
-    /// `--lineage-store` was given. `Some(0)` means the candidate
-    /// passed *vacuously* (nothing in history was compared against it,
-    /// typically `--max-live-versions 0`), not that history was checked
-    /// and found compatible — see `docs/lineage-walkthrough.md`.
+    /// Summary of lineage validation results, present only when
+    /// `--lineage-store` was given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lineage_versions_checked: Option<usize>,
+    pub lineage: Option<LineageSummary>,
     /// What this run recorded about a `--policy-bundle`, present only
     /// when one was given — and, since a failed bundle aborts the run
     /// before a report exists, always reflects a *verified* bundle. See
@@ -347,7 +355,22 @@ impl RenderableReport {
             });
         }
 
-        serde_json::from_str(json).map_err(RenderError::Malformed)
+        // Handle backward compatibility: old reports may have `lineage_versions_checked`
+        // as a flat field instead of the new `lineage` object.
+        let mut value: serde_json::Value =
+            serde_json::from_str(json).map_err(RenderError::Malformed)?;
+        if let Some(obj) = value.as_object_mut() {
+            if obj.get("lineage").is_none() {
+                if let Some(checked) = obj.remove("lineage_versions_checked") {
+                    obj.insert(
+                        "lineage".to_string(),
+                        serde_json::json!({"historical_versions_checked": checked}),
+                    );
+                }
+            }
+        }
+
+        serde_json::from_value(value).map_err(RenderError::Malformed)
     }
 
     /// True when both builds' interface hashes are known and equal.
@@ -787,9 +810,9 @@ impl RenderableReport {
             );
         }
 
-        if let Some(checked) = self.lineage_versions_checked {
+        if let Some(lineage) = &self.lineage {
             output.push('\n');
-            if checked == 0 {
+            if lineage.historical_versions_checked == 0 {
                 output.push_str(
                     &"⚠️  Lineage: 0 historical versions checked — the candidate passed \
                        vacuously; nothing in history was actually compared against it \
@@ -799,7 +822,8 @@ impl RenderableReport {
                 );
             } else {
                 output.push_str(&format!(
-                    "Lineage: {checked} historical version(s) checked.\n"
+                    "Lineage: {} historical version(s) checked.\n",
+                    lineage.historical_versions_checked
                 ));
             }
         }
@@ -1002,7 +1026,12 @@ impl RenderableReport {
         output.push('\n');
     }
 
-    fn append_finding_markdown(&self, output: &mut String, reported: &ReportedFinding, explain: bool) {
+    fn append_finding_markdown(
+        &self,
+        output: &mut String,
+        reported: &ReportedFinding,
+        explain: bool,
+    ) {
         let finding = &reported.finding;
 
         if reported.suppressed {
@@ -1317,8 +1346,8 @@ impl RenderableReport {
             );
         }
 
-        if let Some(checked) = self.lineage_versions_checked {
-            if checked == 0 {
+        if let Some(lineage) = &self.lineage {
+            if lineage.historical_versions_checked == 0 {
                 output.push_str(
                     "### ⚠️ Lineage\n\n0 historical versions checked — the candidate passed \
                      vacuously; nothing in history was actually compared against it (see \
@@ -1326,7 +1355,8 @@ impl RenderableReport {
                 );
             } else {
                 output.push_str(&format!(
-                    "### Lineage\n\n{checked} historical version(s) checked.\n\n"
+                    "### Lineage\n\n{} historical version(s) checked.\n\n",
+                    lineage.historical_versions_checked
                 ));
             }
         }
@@ -1599,7 +1629,9 @@ impl RenderableReport {
             for br in verdict.breaks.iter().take(8) {
                 let detail = format!("{}: {}", br.path, br.reason);
                 match width {
-                    Some(w) => out.push_str(&format!("{}\n", wrap_with_hanging("      ", 8, &detail, w))),
+                    Some(w) => {
+                        out.push_str(&format!("{}\n", wrap_with_hanging("      ", 8, &detail, w)))
+                    }
                     None => out.push_str(&format!("      {detail}\n")),
                 }
             }
@@ -1840,6 +1872,57 @@ mod tests {
     fn a_json_document_of_the_wrong_shape_is_rejected() {
         let err = RenderableReport::from_json_str(r#"{"hello": "world"}"#).unwrap_err();
         assert!(matches!(err, RenderError::Malformed(_)));
+    }
+
+    #[test]
+    fn backward_compat_lineage_versions_checked_migrated_to_lineage_object() {
+        // Old report format had a flat `lineage_versions_checked` field.
+        // New format uses `lineage` object with `historical_versions_checked`.
+        // This test ensures old reports are correctly migrated.
+        let mut old_report = serde_json::to_value(sample_report().to_renderable()).unwrap();
+        // Remove new `lineage` field if present (it shouldn't be in sample_report)
+        if let Some(obj) = old_report.as_object_mut() {
+            obj.remove("lineage");
+            obj.insert("lineage_versions_checked".to_string(), serde_json::json!(3));
+        }
+        let json = serde_json::to_string(&old_report).unwrap();
+
+        let restored = RenderableReport::from_json_str(&json).unwrap();
+        assert!(restored.lineage.is_some());
+        assert_eq!(
+            restored
+                .lineage
+                .as_ref()
+                .unwrap()
+                .historical_versions_checked,
+            3
+        );
+
+        // Ensure the migrated field doesn't appear in output JSON
+        let output_json = serde_json::to_value(&restored).unwrap();
+        assert!(output_json.get("lineage_versions_checked").is_none());
+        assert!(output_json.get("lineage").is_some());
+    }
+
+    #[test]
+    fn backward_compat_prefers_lineage_object_when_both_present() {
+        // If both fields are present (shouldn't happen), `lineage` object wins.
+        let mut mixed_report = serde_json::to_value(sample_report().to_renderable()).unwrap();
+        if let Some(obj) = mixed_report.as_object_mut() {
+            obj.insert(
+                "lineage".to_string(),
+                serde_json::json!({"historical_versions_checked": 5}),
+            );
+            obj.insert(
+                "lineage_versions_checked".to_string(),
+                serde_json::json!(99),
+            );
+        }
+        let json = serde_json::to_string(&mixed_report).unwrap();
+
+        let restored = RenderableReport::from_json_str(&json).unwrap();
+        assert!(restored.lineage.is_some());
+        assert_eq!(restored.lineage.unwrap().historical_versions_checked, 5);
     }
 
     #[test]
