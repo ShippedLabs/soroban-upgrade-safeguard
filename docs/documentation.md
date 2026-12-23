@@ -1536,7 +1536,7 @@ to arbitrary depth (a native stack overflow that aborts the process). A gate tha
 be crashed on demand is a gate that can be bypassed.
 
 A single resource policy is threaded through every decode and every recursive type
-walk. Four limits, each independently configurable:
+walk, with four limits:
 
 | Limit            | Default           | Bounds                                                                                                                                                             |
 | :--------------- | :---------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1552,26 +1552,23 @@ cap trips.
 
 ### Configuring limits
 
-Set a `[limits]` table in `.safeguard.toml` (the same file used for suppressions).
-Every field is optional; an omitted field keeps the default:
-
-```toml
-[limits]
-max_xdr_depth  = 128
-max_xdr_len    = 67108864   # 64 MiB
-max_entries    = 200000
-max_walk_depth = 256
-```
-
-Or override any single limit for one run with a flag. Precedence is **flags > file >
-defaults**:
+Only `max_walk_depth` can actually be changed today, and only on `lint`:
 
 ```bash
-soroban-upgrade-safeguard old.wasm new.wasm --max-xdr-depth 128 --max-walk-depth 256
+soroban-upgrade-safeguard lint contract.wasm --max-walk-depth 256
 ```
 
+A `[limits]` table in `.safeguard.toml` can declare all four limit names, using the
+same schema as a batch manifest's `[defaults.limits]`/pair `[limits]` (see
+[Batch Manifests](batch_manifests.md#schema)). It is resolved and reported only: the
+comparison command above does not thread it into live WASM parsing. There is
+currently no `--max-xdr-depth`, `--max-xdr-len`, or `--max-entries` flag on any
+subcommand, so the table above documents the compiled-in defaults, which is what
+every run actually uses for those three limits.
+
 The defaults accept every fixture and a representative corpus of real mainnet specs.
-Raise a limit only if a legitimate, unusually large contract is rejected.
+Raise `max_walk_depth` via `lint` only if a legitimate, unusually large contract is
+rejected by it.
 
 ### Named policy profiles
 
