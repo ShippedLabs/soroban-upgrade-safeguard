@@ -33,6 +33,7 @@ use soroban_upgrade_safeguard::{
     storage_inference,
     storage_schema::{SchemaFormat, StorageSchema},
     suppression::{SuppressionConfig, DEFAULT_CONFIG_FILE},
+    fuzz_minimize::InputKind,
 };
 
 #[cfg(feature = "watch")]
@@ -1415,8 +1416,8 @@ struct FuzzMinimizeArgs {
     input: PathBuf,
 
     /// The kind of input: parser, decoder, mapper, or report.
-    #[arg(long, value_name = "KIND", default_value = "parser")]
-    kind: String,
+    #[arg(long, value_name = "KIND", value_enum, ignore_case = true, default_value_t = InputKind::Parser)]
+    kind: InputKind,
 
     /// Directory to write the promoted fixture into. Created if absent.
     #[arg(long, value_name = "DIR", default_value = "fuzz/fixtures")]
@@ -3395,24 +3396,13 @@ fn run_init(args: &InitArgs) -> Result<()> {
 
 /// Minimize a failing fuzz input and optionally promote it to a fixture.
 fn run_fuzz_minimize(args: &FuzzMinimizeArgs) -> Result<()> {
-    use soroban_upgrade_safeguard::fuzz_minimize::{minimize, promote, InputKind, MinimizeConfig};
-
-    let kind = match args.kind.as_str() {
-        "parser" => InputKind::Parser,
-        "decoder" => InputKind::Decoder,
-        "mapper" => InputKind::Mapper,
-        "report" => InputKind::Report,
-        other => anyhow::bail!(
-            "Unknown input kind '{}'. Supported: parser, decoder, mapper, report.",
-            other
-        ),
-    };
+    use soroban_upgrade_safeguard::fuzz_minimize::{minimize, promote, MinimizeConfig};
 
     let input = std::fs::read(&args.input)
         .with_context(|| format!("Failed to read input file '{}'", args.input.display()))?;
 
     let config = MinimizeConfig {
-        input_kind: kind,
+        input_kind: args.kind,
         max_iterations: args.max_iterations,
         verbose_history: args.verbose_history,
         ..MinimizeConfig::default()
@@ -3421,7 +3411,7 @@ fn run_fuzz_minimize(args: &FuzzMinimizeArgs) -> Result<()> {
     eprintln!(
         "Minimizing {} byte {} input (max {} iterations)…",
         input.len(),
-        kind,
+        args.kind,
         args.max_iterations
     );
 

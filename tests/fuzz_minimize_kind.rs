@@ -20,10 +20,21 @@ fn fuzz_minimize_rejects_an_unknown_kind_and_lists_the_supported_ones() {
         .output()
         .expect("failed to run binary");
 
-    assert_ne!(output.status.code(), Some(0), "--kind nope must not succeed");
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "--kind nope must exit with code 2"
+    );
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("Unknown input kind 'nope'"), "stderr was: {stderr}");
+    // clap's ValueEnum error format includes the full metavar in quotes: '--kind <KIND>'
+    assert!(
+        stderr.contains("invalid value 'nope' for"),
+        "stderr was: {stderr}"
+    );
     for kind in ["parser", "decoder", "mapper", "report"] {
-        assert!(stderr.contains(kind), "supported kind {kind} not listed: {stderr}");
+        assert!(
+            stderr.contains(kind),
+            "supported kind {kind} not listed: {stderr}"
+        );
     }
 }

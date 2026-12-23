@@ -84,6 +84,7 @@
 use std::fmt;
 use std::path::Path;
 
+use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
 use crate::limits::ResourcePolicy;
@@ -94,8 +95,9 @@ use crate::parser;
 // ---------------------------------------------------------------------------
 
 /// The kind of fuzz input this minimizer operates on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[clap(rename_all = "snake_case")]
 pub enum InputKind {
     /// Raw WASM bytes fed to `parser::extract_metadata`.
     Parser,
