@@ -2,6 +2,8 @@
 //! `--record-version`, `--retire-version`, and `--max-live-versions` only act on
 //! a lineage store, so clap rejects them (exit code 2) when `--lineage-store`
 //! is absent, instead of running the comparison and silently doing nothing.
+//! `--max-live-versions 0` is also rejected, because it would silently turn
+//! the lineage check off.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -85,6 +87,35 @@ fn max_live_versions_with_lineage_store_is_still_accepted() {
         code, 2,
         "flag with --lineage-store must not be a usage error: {stderr}"
     );
+    let _ = std::fs::remove_file(&store_path);
+}
+
+#[test]
+fn max_live_versions_zero_is_rejected() {
+    let store_path = std::env::temp_dir().join(format!(
+        "safeguard-lineage-zero-{}.json",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&store_path);
+
+    let old = wasm("v1.wasm");
+    let new = wasm("v2.wasm");
+    let (code, stdout, stderr) = run(&[
+        &old,
+        &new,
+        "--lineage-store",
+        store_path.to_str().unwrap(),
+        "--max-live-versions",
+        "0",
+        "--quiet",
+    ]);
+
+    assert_eq!(code, 2, "--max-live-versions 0 must be a usage error");
+    assert!(
+        stderr.contains("--max-live-versions"),
+        "error must name the flag: {stderr}"
+    );
+    assert!(stdout.is_empty(), "no output before usage error: {stdout}");
     let _ = std::fs::remove_file(&store_path);
 }
 

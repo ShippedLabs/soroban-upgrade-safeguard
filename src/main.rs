@@ -918,8 +918,14 @@ struct Args {
     #[arg(long, value_name = "VERSION_ID", requires = "lineage_store")]
     retire_version: Option<String>,
 
-    /// Maximum live historical versions to validate candidate against.
-    #[arg(long, value_name = "N", requires = "lineage_store")]
+    /// Maximum live historical versions to validate candidate against
+    /// (must be at least 1; 0 would silently disable the lineage check).
+    #[arg(
+        long,
+        value_name = "N",
+        requires = "lineage_store",
+        value_parser = parse_max_live_versions
+    )]
     max_live_versions: Option<usize>,
 
     /// Write an OpenMetrics-format metrics snapshot to this file after the
@@ -5750,6 +5756,20 @@ const WATCH_DEBOUNCE_MAX_MS: u64 = 60_000;
 /// Default debounce window, matching the fixed value watch mode used before
 /// this option existed.
 const DEFAULT_WATCH_DEBOUNCE_MS: u64 = 300;
+
+fn parse_max_live_versions(s: &str) -> Result<usize, String> {
+    let n: usize = s
+        .parse()
+        .map_err(|_| format!("'{s}' is not a valid number of live versions"))?;
+    if n == 0 {
+        return Err(
+            "--max-live-versions must be at least 1; 0 would silently disable \
+             the lineage check"
+                .to_string(),
+        );
+    }
+    Ok(n)
+}
 
 fn parse_watch_debounce_ms(s: &str) -> Result<u64, String> {
     let ms: u64 = s
