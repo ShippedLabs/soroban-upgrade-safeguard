@@ -1099,6 +1099,7 @@ struct LintArgs {
     #[arg(long, value_name = "PATH")]
     output: Option<PathBuf>,
 
+    /// Do not color output.
     #[arg(long)]
     no_color: bool,
 }
