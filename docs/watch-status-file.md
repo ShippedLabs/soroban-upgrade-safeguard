@@ -1,5 +1,11 @@
 # Watch Status File
 
+Watch mode is optional. Build or install it with the `watch` Cargo feature:
+
+```bash
+cargo install --path . --features watch
+```
+
 Give a watch run a status file and it publishes a small, machine-readable JSON
 document that tells an external supervisor what the watcher is doing right now:
 
