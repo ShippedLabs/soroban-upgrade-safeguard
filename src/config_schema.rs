@@ -1859,6 +1859,12 @@ pub fn validate_config_file(path: &Path) -> Result<(), Vec<ConfigDiagnostic>> {
         }]
     })?;
 
+    validate_config_text(&raw, path)
+}
+
+/// Validate configuration text, detecting whether it is a batch manifest or a
+/// safeguard config. `path` is used for diagnostics and JSON detection only.
+pub fn validate_config_text(raw: &str, path: &Path) -> Result<(), Vec<ConfigDiagnostic>> {
     // Determine if it looks like a manifest or a safeguard config
     let trimmed = raw.trim();
     let is_manifest = trimmed.contains("[defaults]")
@@ -1867,9 +1873,9 @@ pub fn validate_config_file(path: &Path) -> Result<(), Vec<ConfigDiagnostic>> {
             && !trimmed.contains("default_profile"));
 
     if is_manifest {
-        validate_batch_manifest(&raw, path)?;
+        validate_batch_manifest(raw, path)?;
     } else {
-        validate_safeguard_config(&raw, path)?;
+        validate_safeguard_config(raw, path)?;
     }
 
     Ok(())

@@ -533,6 +533,13 @@ pub struct SafetyReport {
     #[cfg(not(feature = "unstable"))]
     pub(crate) rpc_provenance: Option<crate::rpc::RpcProvenance>,
 
+    /// Result of validating the builds against a selected deployment target
+    /// (`--target`). `None` when no target was selected.
+    #[cfg(feature = "unstable")]
+    pub target_validation: Option<crate::capability::TargetValidation>,
+    #[cfg(not(feature = "unstable"))]
+    pub(crate) target_validation: Option<crate::capability::TargetValidation>,
+
     /// Symlink resolution for the old build, if its input path was one. See
     /// [`crate::loader::SymlinkResolution`].
     #[cfg(feature = "unstable")]
@@ -1267,6 +1274,13 @@ pub struct AnalysisScope {
     pub new_spec_section_count: usize,
     pub old_duplicate_names: Vec<String>,
     pub new_duplicate_names: Vec<String>,
+    /// Spec areas left out of the comparison by `--scope`. Empty for a full run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_areas: Vec<String>,
+    /// Section-layout check results (`--canonical`), kept apart from upgrade
+    /// findings. Empty when the check did not run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub canonical: Vec<crate::canonical::CanonicalReport>,
 }
 
 impl AnalysisScope {
@@ -1285,11 +1299,33 @@ impl AnalysisScope {
         if self.storage_analyzed() {
             parts.push("storage schema");
         }
-        if parts.is_empty() {
+        let mut line = if parts.is_empty() {
             "nothing".to_string()
         } else {
             parts.join(", ")
+        };
+        if !self.canonical.is_empty() {
+            let results = self
+                .canonical
+                .iter()
+                .map(|c| match c.issues.len() {
+                    0 => format!("{} ok", c.build),
+                    n => format!("{} {n} issue(s)", c.build),
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            line.push_str(&format!(
+                "; WASM layout check ({}): {results}",
+                self.canonical[0].mode
+            ));
         }
+        if !self.excluded_areas.is_empty() {
+            line.push_str(&format!(
+                " (scoped run, NOT a full check; excluded: {})",
+                self.excluded_areas.join(", ")
+            ));
+        }
+        line
     }
 
     pub fn storage_status_line(&self) -> String {
@@ -1535,6 +1571,7 @@ impl SafetyReport {
             policy_bundle: None,
             budget_violations: Vec::new(),
             rpc_provenance: None,
+            target_validation: None,
             old_symlink: None,
             new_symlink: None,
             settings: ReportSettings::default(),
@@ -1894,6 +1931,7 @@ impl SafetyReport {
             policy_bundle: None,
             budget_violations,
             rpc_provenance: None,
+            target_validation: None,
             old_symlink: None,
             new_symlink: None,
             settings: ReportSettings {
@@ -1908,6 +1946,15 @@ impl SafetyReport {
             manifest_verification: None,
             manifest_gates_safety: false,
         }
+    }
+
+    /// Attach the result of validating the builds against a deployment target.
+    pub fn with_target_validation(
+        mut self,
+        validation: crate::capability::TargetValidation,
+    ) -> Self {
+        self.target_validation = Some(validation);
+        self
     }
 
     pub fn with_interface_hashes(mut self, old: InterfaceHash, new: InterfaceHash) -> Self {
@@ -2036,6 +2083,7 @@ impl SafetyReport {
                     .flatten()
                     .collect(),
                 git_commit: current_git_commit(),
+                target: self.target_validation.clone(),
             },
             is_safe: self.is_safe,
             strict: self.strict,
@@ -2220,6 +2268,7 @@ mod tests {
             old_spec_summary: None,
             new_spec_summary: None,
             rpc_provenance: None,
+            target_validation: None,
             old_symlink: None,
             new_symlink: None,
             scope: AnalysisScope::default(),

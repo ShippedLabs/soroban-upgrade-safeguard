@@ -1894,6 +1894,179 @@ pub fn len() -> usize {
     REGISTRY.len()
 }
 
+/// A pinned, offline record of the protocol a named network ran at a given
+/// date. Aliases resolve to these records, never to a live lookup, so a
+/// report is reproducible; pass an explicit protocol number when the live
+/// network may have moved on.
+#[derive(Debug, Clone, Copy)]
+pub struct NetworkSnapshot {
+    pub alias: &'static str,
+    pub protocol: u32,
+    /// Date (YYYY-MM-DD) the protocol was recorded.
+    pub as_of: &'static str,
+}
+
+/// Documented network snapshots. Update together with [`REGISTRY_VERSION`].
+pub const NETWORK_SNAPSHOTS: &[NetworkSnapshot] = &[
+    NetworkSnapshot {
+        alias: "mainnet",
+        protocol: 23,
+        as_of: "2025-09-03",
+    },
+    NetworkSnapshot {
+        alias: "testnet",
+        protocol: 23,
+        as_of: "2025-09-03",
+    },
+];
+
+/// The deployment target a build is validated against.
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+pub struct TargetSelection {
+    /// What the user selected: a network alias or a protocol number.
+    pub selected: String,
+    /// The protocol version the selection resolved to.
+    pub protocol: u32,
+    /// How the selection was resolved (explicit protocol, or a pinned snapshot).
+    pub resolution_source: String,
+    /// Version of the capability registry used for the validation.
+    pub registry_version: u32,
+}
+
+/// A recognized capability a build uses that the target does not provide yet.
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+pub struct ExceedingCapability {
+    pub capability_id: String,
+    pub min_protocol: u32,
+}
+
+/// Target validation result for one build.
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+pub struct BuildTargetValidation {
+    /// `old` or `new`.
+    pub build: String,
+    /// Highest protocol required by any recognized host import.
+    pub minimum_protocol: Option<u32>,
+    /// Recognized capabilities newer than the target protocol.
+    pub exceeds_target: Vec<ExceedingCapability>,
+    /// Things that could not be checked and so reduce confidence. These are
+    /// never treated as supported.
+    pub coverage_gaps: Vec<String>,
+}
+
+impl BuildTargetValidation {
+    /// Whether every recognized capability is available on the target.
+    pub fn is_compatible(&self) -> bool {
+        self.exceeds_target.is_empty()
+    }
+}
+
+/// Target selection plus the validation of each build.
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+pub struct TargetValidation {
+    pub target: TargetSelection,
+    pub builds: Vec<BuildTargetValidation>,
+}
+
+/// Resolve a `--target` value: a protocol number (`23`) or a network alias
+/// from [`NETWORK_SNAPSHOTS`].
+pub fn resolve_target(selected: &str) -> Result<TargetSelection, String> {
+    let selected = selected.trim();
+    if let Ok(protocol) = selected.parse::<u32>() {
+        return Ok(TargetSelection {
+            selected: selected.to_string(),
+            protocol,
+            resolution_source: "explicit protocol version".to_string(),
+            registry_version: REGISTRY_VERSION,
+        });
+    }
+    let alias = selected.to_ascii_lowercase();
+    match NETWORK_SNAPSHOTS.iter().find(|s| s.alias == alias) {
+        Some(snapshot) => Ok(TargetSelection {
+            selected: alias,
+            protocol: snapshot.protocol,
+            resolution_source: format!(
+                "pinned offline snapshot recorded {} (may lag the live network)",
+                snapshot.as_of
+            ),
+            registry_version: REGISTRY_VERSION,
+        }),
+        None => Err(format!(
+            "unknown target '{selected}': use a protocol number or one of: {}",
+            NETWORK_SNAPSHOTS
+                .iter()
+                .map(|s| s.alias)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
+/// Validate one build's host imports and declared environment protocol
+/// against `target`.
+pub fn validate_build(
+    build: &str,
+    imports: &[crate::parser::ImportedFunction],
+    declared_protocol: Option<u32>,
+    target: &TargetSelection,
+) -> BuildTargetValidation {
+    let mut minimum_protocol = None;
+    let mut exceeds_target = Vec::new();
+    let mut unknown = Vec::new();
+    for import in imports {
+        match lookup(&import.module, &import.name) {
+            Some(cap) => {
+                minimum_protocol = minimum_protocol.max(Some(cap.min_protocol));
+                if cap.min_protocol > target.protocol {
+                    exceeds_target.push(ExceedingCapability {
+                        capability_id: cap.capability_id.to_string(),
+                        min_protocol: cap.min_protocol,
+                    });
+                }
+            }
+            None => unknown.push(format!("{}::{}", import.module, import.name)),
+        }
+    }
+    exceeds_target.sort_by(|a, b| {
+        (a.min_protocol, &a.capability_id).cmp(&(b.min_protocol, &b.capability_id))
+    });
+    exceeds_target.dedup();
+
+    let mut coverage_gaps = Vec::new();
+    if !unknown.is_empty() {
+        unknown.sort();
+        unknown.dedup();
+        coverage_gaps.push(format!(
+            "unknown host imports not checked against the target: {}",
+            unknown.join(", ")
+        ));
+    }
+    match declared_protocol {
+        None => coverage_gaps
+            .push("contract environment metadata declares no protocol version".to_string()),
+        Some(declared) if declared > target.protocol => coverage_gaps.push(format!(
+            "contract was built for protocol {declared}, newer than target protocol {}",
+            target.protocol
+        )),
+        Some(_) => {}
+    }
+
+    BuildTargetValidation {
+        build: build.to_string(),
+        minimum_protocol,
+        exceeds_target,
+        coverage_gaps,
+    }
+}
+
 /// Generate the full capability registry reference as Markdown, grouped by
 /// [`CapabilityGroup`] and ordered by protocol version within each group.
 pub fn generate_markdown_reference() -> String {

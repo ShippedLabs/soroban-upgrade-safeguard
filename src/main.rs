@@ -17,7 +17,7 @@ use soroban_upgrade_safeguard::{
         InTotoSubject, SafeguardPredicateV1, VerificationFailure, VerificationFailureKind,
         VerificationPolicy,
     },
-    category,
+    canonical, capability, category,
     color::{should_disable_color, ColorMode},
     diff,
     limits::ResourcePolicy,
@@ -268,6 +268,52 @@ fn load_suppressions(
         return Ok((config, Some((path, ConfigSource::AncestorSearch))));
     }
     Ok((SuppressionConfig::default(), None))
+}
+
+/// Spec areas selectable with `--scope`.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum ScopeArg {
+    /// Exported functions, parameters and return types.
+    Functions,
+    /// Structs, enums, unions and error enums.
+    Types,
+    /// Event definitions and schemas.
+    Events,
+    /// Environment metadata, host imports and the WASM runtime surface.
+    Environment,
+}
+
+impl ScopeArg {
+    fn area(self) -> diff::SpecArea {
+        match self {
+            Self::Functions => diff::SpecArea::Functions,
+            Self::Types => diff::SpecArea::Types,
+            Self::Events => diff::SpecArea::Events,
+            Self::Environment => diff::SpecArea::Environment,
+        }
+    }
+}
+
+/// WASM section-layout check modes selectable with `--canonical`.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq, Default)]
+enum CanonicalArg {
+    /// Do not check the layout (default).
+    #[default]
+    Off,
+    /// Report every anomaly; fail only on structural ones.
+    Compat,
+    /// Fail on any anomaly, including harmless compiler variation.
+    Strict,
+}
+
+impl CanonicalArg {
+    fn mode(self) -> canonical::CanonicalMode {
+        match self {
+            Self::Off => canonical::CanonicalMode::Off,
+            Self::Compat => canonical::CanonicalMode::Compat,
+            Self::Strict => canonical::CanonicalMode::Strict,
+        }
+    }
 }
 
 /// CLI values kept separate from the shared report severity type.
@@ -541,6 +587,36 @@ struct Args {
     /// Minimum severity of displayed text findings; counts and exit codes remain unchanged.
     #[arg(long, value_enum, default_value = "info")]
     min_severity: MinimumSeverity,
+
+    /// Restrict the comparison to these spec areas (comma-separated:
+    /// functions, types, events, environment). Defaults to all. Excluded
+    /// areas produce no findings and the report states what was left out,
+    /// so a green scoped run is not a full check. Applied before suppressions
+    /// and --min-severity, which then act on the remaining findings only.
+    #[arg(
+        long,
+        value_enum,
+        value_delimiter = ',',
+        ignore_case = true,
+        value_name = "AREAS"
+    )]
+    scope: Vec<ScopeArg>,
+
+    /// Validate each build against a deployment target: a Soroban protocol
+    /// number (e.g. 23) or a network alias (mainnet, testnet). Aliases resolve
+    /// to a pinned offline snapshot recorded in the report provenance. The
+    /// result is informational and does not change the verdict or exit code.
+    #[arg(long, value_name = "PROTOCOL|NETWORK")]
+    target: Option<String>,
+
+    /// Check each module's WASM section layout before spec analysis: off
+    /// (default), compat (fail only on structural anomalies such as
+    /// out-of-order or repeated standard sections and conflicting duplicate
+    /// metadata sections), or strict (fail on any anomaly, including identical
+    /// duplicate custom sections). Results are reported in the analysis scope,
+    /// separate from upgrade findings.
+    #[arg(long, value_enum, default_value = "off")]
+    canonical: CanonicalArg,
 
     /// Output specification(s) in FORMAT:PATH format (e.g. json:report.json),
     /// or a bare path whose format comes from --format. Can be repeated.
@@ -1035,6 +1111,9 @@ enum Command {
     Categories(CategoriesArgs),
     /// Report environment, version, enabled features, cache locations, and resolved configuration
     Doctor(DoctorArgs),
+    /// Run a language server on stdio: diagnostics, hover and completion for
+    /// safeguard configuration and batch manifest files
+    Lsp,
 }
 
 /// `lint`: validate a single decoded contract spec (and optional storage
@@ -2656,6 +2735,15 @@ const LINT_EXIT_ERROR: i32 = 2;
 const LINT_EXIT_STRICT_WARNINGS: i32 = 3;
 
 /// Validate one decoded contract spec (and optional storage schema) in isolation.
+fn run_lsp() -> Result<()> {
+    let stdin = std::io::stdin();
+    let code = soroban_upgrade_safeguard::lsp::serve(stdin.lock(), std::io::stdout().lock())?;
+    if code != 0 {
+        std::process::exit(code);
+    }
+    Ok(())
+}
+
 fn run_lint(args: &LintArgs) -> Result<()> {
     if args.no_color || std::env::var_os("NO_COLOR").is_some() {
         colored::control::set_override(false);
@@ -3564,6 +3652,7 @@ fn main() -> Result<()> {
         }
         Some(Command::Categories(categories_args)) => return run_categories(categories_args),
         Some(Command::Doctor(doctor_args)) => return run_doctor(doctor_args),
+        Some(Command::Lsp) => return run_lsp(),
         None => {}
     }
 
@@ -4144,6 +4233,7 @@ fn synthesize_error_report(
         critical_root_count: 1,
         cascade_critical_count: 0,
         rpc_provenance: None,
+        target_validation: None,
         old_symlink: None,
         new_symlink: None,
         old_interface_hash: None,
@@ -4469,6 +4559,9 @@ fn compare_batch_pair(
                             policy_bundle: None,
                             lineage_store: None,
                             contract: Some(contract_name.as_str()),
+                            scope: diff::SpecScope::all(),
+                            target: None,
+                            canonical: canonical::CanonicalMode::Off,
                             complexity_budget: None,
                         },
                         progress,
@@ -4625,6 +4718,7 @@ fn gap_to_result(gap: &GapContract, args: &Args) -> BatchResult {
         critical_root_count: 1,
         cascade_critical_count: 0,
         rpc_provenance: None,
+        target_validation: None,
         old_symlink: None,
         new_symlink: None,
         old_interface_hash: None,
@@ -5339,6 +5433,12 @@ fn run_single(
 ) -> Result<bool> {
     ensure_not_subcommand_name(&args.wasm_paths)?;
     ensure_output_not_input(outputs, &args.wasm_paths)?;
+    let target_selection = args
+        .target
+        .as_deref()
+        .map(capability::resolve_target)
+        .transpose()
+        .map_err(|e| anyhow::anyhow!(e))?;
     if args.interface_lockfile.is_some() && args.wasm_paths.len() != 1 {
         anyhow::bail!("--interface-lockfile requires exactly one candidate WASM path");
     }
@@ -5587,6 +5687,11 @@ fn run_single(
                     policy_bundle: policy_bundle_provenance,
                     lineage_store: store_opt.as_ref(),
                     contract: contract_name.as_deref(),
+                    scope: diff::SpecScope::only(
+                        &args.scope.iter().map(|a| a.area()).collect::<Vec<_>>(),
+                    ),
+                    target: target_selection.as_ref(),
+                    canonical: args.canonical.mode(),
                     complexity_budget: None,
                 },
                 progress,
@@ -6437,6 +6542,12 @@ struct ContractComparison<'a> {
     /// The contract's name, used to scope migrations declared with
     /// `contracts = [..]` in a config shared across several contracts.
     contract: Option<&'a str>,
+    /// Spec areas that take part in the comparison.
+    scope: diff::SpecScope,
+    /// Deployment target to validate each build against.
+    target: Option<&'a capability::TargetSelection>,
+    /// How strictly to check the WASM section layout.
+    canonical: canonical::CanonicalMode,
     /// Complexity budgets for the WASM code section. `None` skips profiling.
     complexity_budget:
         Option<&'a soroban_upgrade_safeguard::wasm_complexity::ComplexityBudgetConfig>,
@@ -6502,8 +6613,33 @@ fn compare_contracts(
         policy_bundle,
         lineage_store,
         contract,
+        scope,
+        target,
+        canonical,
         complexity_budget,
     } = comparison;
+    // Layout check runs before any spec analysis. Strict fails on any anomaly,
+    // compat only on structural ones; results are kept out of the findings.
+    let mut canonical_reports = Vec::new();
+    if *canonical != canonical::CanonicalMode::Off {
+        for (label, bytes) in [("old", *old_bytes), ("new", *new_bytes)] {
+            let layout = canonical::check_layout(label, bytes, *canonical);
+            if !layout.passes() {
+                let details = layout
+                    .issues
+                    .iter()
+                    .map(|i| format!("  - [{}] {} (offset {})", i.rule, i.message, i.byte_offset))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                anyhow::bail!(
+                    "The {label} WASM layout is not canonical ({} mode):\n{details}",
+                    layout.mode
+                );
+            }
+            canonical_reports.push(layout);
+        }
+    }
+
     log.sections("Old", old_bytes);
     log.sections("New", new_bytes);
     let parse_start = std::time::Instant::now();
@@ -6577,6 +6713,8 @@ fn compare_contracts(
         &new_meta.runtime_surface,
         &mut diff_report,
     );
+    diff_report.apply_scope(scope);
+    diff_report.apply_scope(scope);
     log.diagnostic(
         1,
         format_args!(
@@ -6601,6 +6739,34 @@ fn compare_contracts(
     report.no_timestamp = *no_timestamp;
     report.scope.exported_interface = true;
     report.scope.env_metadata = old_meta.env_meta.is_some() || new_meta.env_meta.is_some();
+    report.scope.excluded_areas = scope.excluded().into_iter().map(String::from).collect();
+    report.scope.canonical = canonical_reports;
+
+    if let Some(target) = target {
+        report = report.with_target_validation(capability::TargetValidation {
+            target: (*target).clone(),
+            builds: vec![
+                capability::validate_build(
+                    "old",
+                    &old_meta.host_imports,
+                    old_meta
+                        .env_meta
+                        .as_ref()
+                        .and_then(parser::ContractEnvMeta::protocol_version),
+                    target,
+                ),
+                capability::validate_build(
+                    "new",
+                    &new_meta.host_imports,
+                    new_meta
+                        .env_meta
+                        .as_ref()
+                        .and_then(parser::ContractEnvMeta::protocol_version),
+                    target,
+                ),
+            ],
+        });
+    }
 
     if *impact_graph {
         let old_build = soroban_upgrade_safeguard::impact_graph::BuildIdentity::new(
