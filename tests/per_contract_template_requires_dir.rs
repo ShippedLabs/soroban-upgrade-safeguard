@@ -13,7 +13,11 @@ fn name_template_without_output_dir_exits_2_naming_the_dir_flag() {
         .expect("failed to run binary");
     let stderr = String::from_utf8(output.stderr).expect("stderr was not valid UTF-8");
 
-    assert_eq!(output.status.code(), Some(2), "must be a usage error: {stderr}");
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "must be a usage error: {stderr}"
+    );
     assert!(
         stderr.contains("--per-contract-output-dir"),
         "must name the missing flag: {stderr}"

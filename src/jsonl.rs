@@ -232,11 +232,7 @@ impl Default for StreamConfig {
 /// Reads jobs from `reader` (typically stdin), processes them with bounded
 /// concurrency, and writes results to `writer` (typically stdout). All
 /// diagnostic messages are written to `stderr`.
-pub fn run_streaming<R: Read, W: Write>(
-    reader: R,
-    writer: W,
-    config: &StreamConfig,
-) -> Result<()> {
+pub fn run_streaming<R: Read, W: Write>(reader: R, writer: W, config: &StreamConfig) -> Result<()> {
     run_streaming_counted(reader, writer, config).map(|_| ())
 }
 

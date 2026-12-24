@@ -27,7 +27,7 @@ fn temp_lineage_store(name: &str) -> PathBuf {
 #[test]
 fn lineage_record_with_order_zero_is_rejected() {
     let store_path = temp_lineage_store("order-zero");
-    
+
     // Create a lineage store with a record that has order = 0
     let store_content = r#"{
   "schema_version": 1,
@@ -44,9 +44,9 @@ fn lineage_record_with_order_zero_is_rejected() {
   ],
   "policy": {}
 }"#;
-    
+
     fs::write(&store_path, store_content).expect("failed to write lineage store");
-    
+
     // Run a comparison with this lineage store
     let output = bin()
         .arg(wasm("v1.wasm"))
@@ -55,21 +55,21 @@ fn lineage_record_with_order_zero_is_rejected() {
         .arg(&store_path)
         .output()
         .expect("failed to run binary");
-    
+
     // Should exit with code 1
     assert_eq!(
         output.status.code(),
         Some(1),
         "comparison with a lineage record having order 0 must fail"
     );
-    
+
     // Error message should contain "invalid order 0"
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("invalid order 0"),
         "error should mention 'invalid order 0', got: {stderr}"
     );
-    
+
     // Clean up
     let _ = fs::remove_file(&store_path);
 }
@@ -77,7 +77,7 @@ fn lineage_record_with_order_zero_is_rejected() {
 #[test]
 fn lineage_record_with_valid_order_is_accepted() {
     let store_path = temp_lineage_store("order-valid");
-    
+
     // Create a lineage store with a record that has order = 1 (valid)
     let store_content = r#"{
   "schema_version": 1,
@@ -94,9 +94,9 @@ fn lineage_record_with_valid_order_is_accepted() {
   ],
   "policy": {}
 }"#;
-    
+
     fs::write(&store_path, store_content).expect("failed to write lineage store");
-    
+
     // Run a comparison with this lineage store
     let output = bin()
         .arg(wasm("v1.wasm"))
@@ -107,14 +107,14 @@ fn lineage_record_with_valid_order_is_accepted() {
         .arg("json")
         .output()
         .expect("failed to run binary");
-    
+
     // Should not complain about invalid order
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         !stderr.contains("invalid order 0"),
         "should not complain about order when it is >= 1, got: {stderr}"
     );
-    
+
     // Clean up
     let _ = fs::remove_file(&store_path);
 }

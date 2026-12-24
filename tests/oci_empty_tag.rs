@@ -16,14 +16,14 @@ fn oci_reference_with_empty_tag_is_rejected() {
         .arg("--allow-oci-tags")
         .output()
         .expect("failed to run binary");
-    
+
     // Should exit with code 1
     assert_eq!(
         output.status.code(),
         Some(1),
         "oci reference with empty tag must fail"
     );
-    
+
     // Error message should contain "has an empty tag"
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -43,7 +43,7 @@ fn oci_reference_with_valid_tag_does_not_complain_about_empty_tag() {
         .arg("--allow-oci-tags")
         .output()
         .expect("failed to run binary");
-    
+
     // Will fail, but not due to empty tag
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -61,14 +61,14 @@ fn oci_reference_in_comparison_with_empty_tag_is_rejected() {
         .arg("--allow-oci-tags")
         .output()
         .expect("failed to run binary");
-    
+
     // Should exit with code 1
     assert_eq!(
         output.status.code(),
         Some(1),
         "oci reference with empty tag in comparison must fail"
     );
-    
+
     // Error message should contain "has an empty tag"
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(

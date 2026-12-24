@@ -1035,7 +1035,12 @@ impl RenderableReport {
         output.push('\n');
     }
 
-    fn append_finding_markdown(&self, output: &mut String, reported: &ReportedFinding, explain: bool) {
+    fn append_finding_markdown(
+        &self,
+        output: &mut String,
+        reported: &ReportedFinding,
+        explain: bool,
+    ) {
         let finding = &reported.finding;
 
         if reported.suppressed {
@@ -1632,7 +1637,9 @@ impl RenderableReport {
             for br in verdict.breaks.iter().take(8) {
                 let detail = format!("{}: {}", br.path, br.reason);
                 match width {
-                    Some(w) => out.push_str(&format!("{}\n", wrap_with_hanging("      ", 8, &detail, w))),
+                    Some(w) => {
+                        out.push_str(&format!("{}\n", wrap_with_hanging("      ", 8, &detail, w)))
+                    }
                     None => out.push_str(&format!("      {detail}\n")),
                 }
             }

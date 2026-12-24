@@ -185,7 +185,10 @@ fn verified_bundle_applies_to_every_batch_pair() {
     let results = json["results"].as_array().unwrap();
     assert_eq!(results.len(), 2);
     for result in results {
-        assert_eq!(result["report"]["policy_bundle"]["bundle_id"], "test-org-baseline");
+        assert_eq!(
+            result["report"]["policy_bundle"]["bundle_id"],
+            "test-org-baseline"
+        );
         assert_eq!(result["report"]["policy_bundle"]["verified"], true);
     }
     assert_eq!(stderr.matches("Policy bundle").count(), 1);
@@ -209,6 +212,9 @@ fn untrusted_batch_bundle_fails_before_loading_wasm() {
     ]);
     let combined = format!("{stdout}{stderr}");
     assert_ne!(code, 0);
-    assert!(combined.contains("verification") || combined.contains("trusted"), "{combined}");
+    assert!(
+        combined.contains("verification") || combined.contains("trusted"),
+        "{combined}"
+    );
     assert!(!combined.contains("old.wasm"), "{combined}");
 }

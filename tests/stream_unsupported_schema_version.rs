@@ -70,11 +70,7 @@ fn stream_rejects_unsupported_schema_version() {
 
     let stdout = String::from_utf8(output.stdout).expect("stdout was not valid UTF-8");
     let lines: Vec<&str> = stdout.lines().collect();
-    assert_eq!(
-        lines.len(),
-        1,
-        "expected exactly one result line: {stdout}"
-    );
+    assert_eq!(lines.len(), 1, "expected exactly one result line: {stdout}");
 
     let result: Value = serde_json::from_str(lines[0])
         .unwrap_or_else(|e| panic!("result line was not valid JSON: {e}\n{}", lines[0]));

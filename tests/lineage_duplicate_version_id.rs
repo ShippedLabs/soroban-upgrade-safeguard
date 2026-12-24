@@ -62,11 +62,8 @@ fn duplicate_version_id_in_lineage_store_is_rejected() {
     }
 
     // Write the corrupted store back
-    fs::write(
-        &lineage_path,
-        serde_json::to_string_pretty(&store).unwrap(),
-    )
-    .expect("failed to write corrupted store");
+    fs::write(&lineage_path, serde_json::to_string_pretty(&store).unwrap())
+        .expect("failed to write corrupted store");
 
     // Attempt to run a comparison with the duplicate version_id store
     let output = bin()

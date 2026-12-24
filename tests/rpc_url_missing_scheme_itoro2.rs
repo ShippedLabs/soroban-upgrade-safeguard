@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Test that an RPC URL without a scheme is rejected.
 
-use std::process::Command;
 use std::path::PathBuf;
+use std::process::Command;
 
 fn wasm(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
