@@ -531,8 +531,11 @@ silently-ignored-but-documented block into a hard error and break any manifest
 written from those docs. So it parses, composes across includes, and appears in
 provenance, while cross-contract propagation stays unwired exactly as before.
 
-**Per-pair RPC and storage schemas are not supported.** Batch mode loads local
-files only; `--contract-id`/`--rpc-url` are not per-pair settings. Storage
-schemas remain [unsupported in batch mode](documentation.md), since one manifest
-cannot describe several contracts' layouts. Both are rejected as unknown fields
-rather than silently ignored.
+**Per-pair RPC settings are not supported.** Batch mode loads local files only;
+`--contract-id`/`--rpc-url` are not per-pair settings.
+
+**Per-pair storage schemas are supported.** Both `old_storage_schema` and
+`new_storage_schema` may be supplied for an individual pair (and must be
+supplied together). Relative paths resolve from the manifest file that declares
+them. These schemas are loaded and applied to that pair; they are not silently
+ignored.

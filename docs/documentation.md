@@ -910,9 +910,14 @@ Types are compared by structure, not only by name, so renaming a type is recogni
 
 ### Events
 
-Soroban's `contractspecv0` carries no marker that says "this type is an event", so the tool cannot infer it from the spec. Instead you declare it, in the `[classification]` table of `.safeguard.toml`. See [Type Classification](#type-classification).
+Soroban's `contractspecv0` carries no marker that says "this type is an event".
+The CLI currently uses a name-based rule: any type whose name contains `event`
+(case-insensitive) is treated as an event.
 
-Classification affects only the **wording** of a finding and the remediation advice attached to it — a type classified as an event gets guidance about off-chain indexers and subscribers, because a change that is merely awkward for storage can be fully breaking for an indexer. It never affects the finding's `category`.
+`[classification]` in `.safeguard.toml` is not read by the CLI comparison path.
+The name-based rule therefore applies regardless of `events`, `storage`, or
+`name_heuristic` entries in that section. This affects finding wording and
+remediation advice only; it never changes the finding `category`.
 
 ### Host Imports and Protocol Capabilities
 
@@ -961,33 +966,20 @@ The matching is **deterministic** — candidates are iterated in sorted order an
 
 ## Type Classification
 
-Classification answers the second question: what kind of thing a type is. Today that means one distinction — is it an **event**, consumed by off-chain indexers and subscribers, or an ordinary **storage/interface** type?
+Classification answers the second question: what kind of thing a type is.
+Today, `contractspecv0` carries no event marker, and the CLI's current
+comparison path does not read `[classification]` from `.safeguard.toml`.
 
-Nothing in `contractspecv0` records this. The tool used to guess from the name, treating any type whose name contained `event` as an event type. That guess is wrong in both directions: `PreventList` and `EventCounterCache` are not events, and a genuine `Transfer` event is not caught.
+Instead, the CLI applies this name-based rule:
 
-So it is configured explicitly, in `.safeguard.toml`:
-
-```toml
-[classification]
-# Genuine events, by exact type name. Names need not contain "event".
-events = ["Transfer", "LedgerEvent", "PriceUpdate"]
-
-# Types to keep as ordinary storage. Takes precedence over everything below.
-storage = ["PreventList", "EventCounterCache"]
-
-# Opt-in fallback: treat any name containing "event" (case-insensitive) as an
-# event. Off by default.
-name_heuristic = false
+```text
+type name contains "event" (case-insensitive) -> event
+otherwise                                  -> ordinary storage/interface type
 ```
 
-Resolution precedence, first match wins:
-
-1. listed in `storage` → storage
-2. listed in `events` → event (declared)
-3. `name_heuristic = true` and the name contains `event` → event (heuristic)
-4. otherwise → storage
-
-With no `[classification]` section, **nothing is treated as an event**. The tool makes no claim it cannot back up.
+This rule can classify ordinary names containing "event" as events and can miss
+event types whose names do not contain "event". It is a heuristic, not explicit
+contract metadata.
 
 ### Classification never affects the suppression key
 
@@ -1536,12 +1528,12 @@ one file's suppressions and classification data:
 strict = true
 ```
 
-```bash
-soroban-upgrade-safeguard old.wasm new.wasm --profile pr
-```
+Named-profile selection is not available in the current CLI binary. In
+particular, `--profile` and `SAFEGUARD_PROFILE` do not currently apply profiles
+and commands that rely on them must not be used in automation.
 
 See [Named Policy Profiles](named_policy_profiles.md) for the schema,
-inheritance, precedence, and provenance.
+the not-yet-wired CLI status, inheritance, precedence, and provenance.
 
 ### Behavior when a limit is exceeded
 
