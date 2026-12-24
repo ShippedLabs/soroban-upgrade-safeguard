@@ -40,6 +40,11 @@ pub mod capability;
 mod capability;
 
 #[cfg(feature = "unstable")]
+pub mod canonical;
+#[cfg(not(feature = "unstable"))]
+mod canonical;
+
+#[cfg(feature = "unstable")]
 pub mod category;
 #[cfg(not(feature = "unstable"))]
 mod category;
@@ -111,6 +116,11 @@ mod jsonl;
 pub mod loader;
 #[cfg(not(feature = "unstable"))]
 mod loader;
+
+#[cfg(feature = "unstable")]
+pub mod lsp;
+#[cfg(not(feature = "unstable"))]
+mod lsp;
 
 #[cfg(feature = "unstable")]
 pub mod limits;

@@ -43,6 +43,7 @@ This compares the old build (`v1.wasm`) against the new build (`v2.wasm`) and re
 
 - [Features](#features)
 - [Installation](#installation)
+  - [Docker](#docker)
   - [Shell completions](#shell-completions)
 - [Usage](#usage)
   - [Subcommands](#subcommands)
@@ -125,6 +126,17 @@ from source, use Rust 1.85 or later (the minimum supported Rust version):
 ```bash
 cargo install --path .
 ```
+
+Alternatively, build and run with Docker:
+
+```bash
+docker build -t soroban-upgrade-safeguard .
+docker run --rm -v $(pwd):/workspace soroban-upgrade-safeguard /workspace/wasm/v1.wasm /workspace/wasm/v2.wasm
+```
+
+### Docker
+
+See the [Installation](#installation) section above for Docker build and usage commands.
 
 ### Shell completions
 
@@ -1529,6 +1541,122 @@ This also applies to text reports in batch mode and text report files.
 ```bash
 soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm --min-severity critical
 ```
+
+### Comparison scope
+
+Use `--scope functions,types,events,environment` (any subset, comma-separated)
+to restrict which parts of the spec are compared. The default is all areas.
+
+| Area          | Covers                                                         |
+| ------------- | -------------------------------------------------------------- |
+| `functions`   | Exported functions, parameters and return types                |
+| `types`       | Structs, enums, unions and error enums                         |
+| `events`      | Event definitions, schemas and event enums                     |
+| `environment` | Environment metadata, host imports and the WASM runtime surface |
+
+Scoping is applied in the diff stage: excluded areas produce no findings, so
+the verdict, summary counts and exit code are computed from the selected areas
+only. This differs from `--min-severity`, which only hides findings in text
+output. The report states the exclusion in its `Analysis scope` line
+(`scoped run, NOT a full check; excluded: ...`) and, in JSON, in
+`scope.excluded_areas`, so a passing scoped run is not mistaken for a full
+check. Scoping runs first; suppressions and `--min-severity` then act on the
+remaining findings. Batch runs are not scoped.
+
+```bash
+soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm --scope functions,events
+```
+
+### Deployment target validation
+
+Use `--target <PROTOCOL|NETWORK>` to check each build (old and new) against a
+Soroban protocol version before deploying. The value is either a protocol
+number (`--target 23`) or a network alias (`mainnet`, `testnet`).
+
+```bash
+soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm --target 23
+```
+
+For each build the report lists the minimum protocol it requires, based on its
+recognized host imports, and every capability that is newer than the target.
+Things that cannot be checked are listed as coverage gaps instead of being
+treated as supported: unknown host imports, a missing protocol version in the
+contract environment metadata, and a contract built for a newer protocol than
+the target.
+
+Network aliases never follow a moving target. They resolve to a pinned offline
+snapshot (alias, protocol, and the date it was recorded), which can lag the live
+network; pass an explicit protocol number when you need an authoritative
+answer. The selected target, how it was resolved, and the capability registry
+version are recorded in the report provenance (`provenance.target` in JSON).
+Target validation is informational: it does not change the verdict or exit code,
+and without `--target` the default behavior is unchanged.
+
+### Canonical WASM layout check
+
+Use `--canonical compat|strict` to check each module's top-level section layout
+before spec analysis. The default, `off`, skips the check and changes nothing.
+
+```bash
+soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm --canonical strict
+```
+
+The check reads only section headers and hashes custom-section contents; it
+stops after the same entry limit used elsewhere (100,000 sections) and never
+decodes section payloads. Rules:
+
+| Rule                         | Class      | Meaning                                                                                              |
+| ---------------------------- | ---------- | ---------------------------------------------------------------------------------------------------- |
+| `section-order`              | structural | A standard section appears out of canonical order (tag before global, data count before code).       |
+| `duplicate-standard-section` | structural | A standard section appears more than once.                                                           |
+| `unknown-section-id`         | structural | A section id that is neither standard nor custom.                                                    |
+| `section-header`             | structural | A section header is malformed or runs past the end of the module.                                    |
+| `conflicting-custom-section` | structural | A metadata custom section (`name`, `contractenvmetav0`, `contractspecv0`, `contractmetav0`, `sourceMappingURL`, `external_debug_info`) repeats with different content. |
+| `duplicate-custom-section`   | variation  | One of those sections repeats with identical content.                                                |
+| `name-section-position`      | variation  | The `name` section appears before the last standard section.                                         |
+
+- **compat** fails the run only on structural anomalies and reports variations,
+  so harmless compiler differences do not block a comparison.
+- **strict** fails the run on any anomaly.
+
+Results are recorded in the report's analysis scope (`scope.canonical` in
+JSON, and the `Analysis scope` line in text and Markdown). They are separate
+from upgrade findings and never affect the verdict.
+
+### Editor language server
+
+`soroban-upgrade-safeguard lsp` runs a small Language Server Protocol server on
+stdin/stdout for safeguard configuration (`.safeguard.toml`, `.safeguard.json`)
+and batch manifest files. It supports `initialize`, `shutdown`/`exit`, full
+document synchronization, diagnostics, hover documentation, and key completion.
+
+Diagnostics come from the same validation as the CLI, so TOML and JSON files
+are checked by the same rules and report the same messages and line/column
+locations. Each diagnostic carries a stable rule ID in its `code`:
+
+| Rule ID         | Meaning                                                              |
+| --------------- | -------------------------------------------------------------------- |
+| `SG-CONFIG-001` | The document is not valid safeguard configuration or batch manifest. |
+| `SG-CONFIG-002` | The document is larger than 1 MiB and was not analyzed.              |
+
+The server only parses the text it is sent; it never loads WASM or runs
+anything from the documents. Work is bounded: messages over 8 MiB are skipped,
+at most 100 diagnostics are published per document, at most 64 documents stay
+open, and completion returns at most 200 items.
+
+Point any LSP client at the command, for example in Neovim:
+
+```lua
+vim.lsp.start({
+  name = "soroban-upgrade-safeguard",
+  cmd = { "soroban-upgrade-safeguard", "lsp" },
+  root_dir = vim.fn.getcwd(),
+})
+```
+
+Only files ending in `.toml` or `.json` are analyzed. Resolving references
+across policies, manifests, and extracted specs, go-to-definition, and
+incremental document updates are not implemented; clients send whole documents.
 
 ### Diagnostic logging
 

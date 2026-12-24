@@ -179,10 +179,12 @@ for the full policy and defaults.
    the safeguard working as intended. Don't raise the limits just to get
    past it unless you have an independent reason to trust that specific
    contract is legitimately large.
-3. **A known-large legitimate contract:** raise only the specific limit
-   named in the message, either per-run (`--max-xdr-depth`,
-   `--max-xdr-len`, `--max-entries`, `--max-walk-depth`) or via a
-   `[limits]` table in `.safeguard.toml`.
+3. **A known-large legitimate contract:** today the only limit you can
+   actually raise is `max_walk_depth`, and only via `lint`'s
+   `--max-walk-depth <N>` flag. A `[limits]` table in `.safeguard.toml` can
+   declare all four limit names, but it is resolved and reported only — it
+   is not threaded into live WASM parsing, so it has no effect here. See
+   [Resource Limits and Hardening Against Malicious Input](documentation.md#resource-limits-and-hardening-against-malicious-input).
 4. Note that a resource-limit rejection currently exits with the same
    status code as any other run-ending error from this command (`1`) —
    don't rely on a distinct exit code to detect this case in a script;

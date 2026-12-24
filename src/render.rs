@@ -70,6 +70,11 @@ pub struct Provenance {
     /// best-effort basis and is never required.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git_commit: Option<String>,
+    /// Deployment target the builds were validated against (`--target`),
+    /// with the resolution source, capability-registry version, and the
+    /// per-build result. Absent when no target was selected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<crate::capability::TargetValidation>,
 }
 
 /// Severity counts, serialized as a nested `counts` object.
@@ -415,6 +420,15 @@ impl RenderableReport {
                 &format!("Symlink:  {} -> {}\n", symlink.requested, symlink.resolved).dimmed(),
             );
         }
+        if let Some(ref target) = self.provenance.target {
+            block.push_str(&format!("Target:   {}\n", target_summary(target)).dimmed());
+            for build in &target.builds {
+                block.push_str(&format!("          {}\n", build_target_line(build)).dimmed());
+                for gap in &build.coverage_gaps {
+                    block.push_str(&format!("          {} coverage gap: {gap}\n", build.build).dimmed());
+                }
+            }
+        }
         if let Some(ref commit) = self.provenance.git_commit {
             block.push_str(&format!("Commit:   {commit}\n").dimmed());
         }
@@ -467,6 +481,25 @@ impl RenderableReport {
                 markdown_code_span(&symlink.requested),
                 markdown_code_span(&symlink.resolved)
             ));
+        }
+        if let Some(ref target) = self.provenance.target {
+            block.push_str(&format!(
+                "- **Target**: {}\n",
+                markdown_code_span(&target_summary(target))
+            ));
+            for build in &target.builds {
+                block.push_str(&format!(
+                    "  - {}\n",
+                    markdown_code_span(&build_target_line(build))
+                ));
+                for gap in &build.coverage_gaps {
+                    block.push_str(&format!(
+                        "  - {} coverage gap: {}\n",
+                        build.build,
+                        markdown_code_span(gap)
+                    ));
+                }
+            }
         }
         if let Some(ref commit) = self.provenance.git_commit {
             block.push_str(&format!("- **Commit**: {}\n", markdown_code_span(commit)));
@@ -1670,6 +1703,34 @@ fn markdown_escape_text(value: &str) -> String {
         }
     }
     escaped
+}
+
+fn target_summary(target: &crate::capability::TargetValidation) -> String {
+    format!(
+        "{} (protocol {}; {}; capability registry v{})",
+        target.target.selected,
+        target.target.protocol,
+        target.target.resolution_source,
+        target.target.registry_version
+    )
+}
+
+fn build_target_line(build: &crate::capability::BuildTargetValidation) -> String {
+    let minimum = build
+        .minimum_protocol
+        .map(|p| format!("requires protocol >= {p}"))
+        .unwrap_or_else(|| "minimum protocol unknown".to_string());
+    if build.exceeds_target.is_empty() {
+        format!("{}: {minimum}; all recognized capabilities available", build.build)
+    } else {
+        let exceeding = build
+            .exceeds_target
+            .iter()
+            .map(|c| format!("{} (protocol {})", c.capability_id, c.min_protocol))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("{}: {minimum}; exceeds target: {exceeding}", build.build)
+    }
 }
 
 fn markdown_code_span(value: &str) -> String {
