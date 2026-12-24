@@ -5687,7 +5687,7 @@ fn run_single(
     let is_safe = match run_comparison_tracked(&progress) {
         Ok(is_safe) => is_safe,
         Err(e) if args.watch && !watch_paths.is_empty() => {
-            eprintln!("\n⚠️  Error during comparison: {e:#}");
+            eprintln!("\n\u{26a0}\u{fe0f}  Error during comparison: {e:#}");
             false
         }
         Err(e) => return Err(e),
