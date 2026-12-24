@@ -43,6 +43,7 @@ This compares the old build (`v1.wasm`) against the new build (`v2.wasm`) and re
 
 - [Features](#features)
 - [Installation](#installation)
+  - [Docker](#docker)
   - [Shell completions](#shell-completions)
 - [Usage](#usage)
   - [Subcommands](#subcommands)
@@ -125,6 +126,17 @@ from source, use Rust 1.85 or later (the minimum supported Rust version):
 ```bash
 cargo install --path .
 ```
+
+Alternatively, build and run with Docker:
+
+```bash
+docker build -t soroban-upgrade-safeguard .
+docker run --rm -v $(pwd):/workspace soroban-upgrade-safeguard /workspace/wasm/v1.wasm /workspace/wasm/v2.wasm
+```
+
+### Docker
+
+See the [Installation](#installation) section above for Docker build and usage commands.
 
 ### Shell completions
 
