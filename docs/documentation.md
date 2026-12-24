@@ -557,51 +557,6 @@ Skipped comparisons are reported as "not available" in the analysis scope rather
 
 `--old-spec` cannot be combined with `--contract-id` (RPC already fetches the full WASM).
 
-### Building from source with `--old-crate` / `--new-crate`
-
-Instead of pointing at a pre-built WASM artifact, either side of a comparison can be a **local Cargo crate directory**. The tool builds it automatically and feeds the result into the analysis pipeline:
-
-```bash
-# Build the new side from source; compare against a deployed on-chain contract
-soroban-upgrade-safeguard \
-  --contract-id CDEPLOYED... \
-  --rpc-url https://soroban-mainnet.stellar.org \
-  --new-crate ./contracts/my_contract
-
-# Build both sides from source (useful when iterating across two branches)
-soroban-upgrade-safeguard \
-  --old-crate ./contracts/v1 \
-  --new-crate ./contracts/v2
-
-# Build the new side from source; old side is a saved WASM artifact
-soroban-upgrade-safeguard deployed.wasm --new-crate ./contracts/my_contract
-```
-
-Pass a path to a directory containing `Cargo.toml`. The tool runs:
-
-```text
-cargo build --target wasm32-unknown-unknown --release --locked
-```
-
-inside that directory, locates the produced `.wasm` artifact via `cargo metadata`, and loads it through the normal validation path. Nothing downstream is aware that the bytes came from a build rather than a file.
-
-#### Toolchain requirements
-
-| Requirement                                   | How to satisfy                                   |
-| :-------------------------------------------- | :----------------------------------------------- |
-| **Cargo** on `$PATH`                          | Install Rust via [rustup.rs](https://rustup.rs)  |
-| **`wasm32-unknown-unknown` target** installed | `rustup target add wasm32-unknown-unknown`       |
-| **`crate-type = ["cdylib"]`** in `[lib]`      | Required for Cargo to produce a `.wasm` artifact |
-
-Both requirements are checked before the build starts. A missing target produces a clear error with the exact `rustup` command to run rather than a cryptic rustc error.
-
-#### CI notes
-
-- Cargo's dependency downloads run on first use. Subsequent runs are fast if the Cargo cache is warm.
-- `--locked` is set automatically, so the build respects the crate's `Cargo.lock` and is reproducible.
-- The build always targets `--release` so the Soroban SDK emits the `contractspecv0` custom section that this tool reads.
-- `--old-crate` cannot be combined with `--contract-id` or `--old-spec`. `--new-crate` cannot be combined with `--new-spec`.
-
 ### Remote HTTPS inputs
 
 Anywhere the CLI accepts a local WASM path — the positional comparison arguments, `extract`, and each entry in a `--manifest` batch file — it also accepts an `https://` URL, so a release pipeline that publishes immutable build artifacts to object storage does not need a separate download-and-verify step before running the tool. The same resolver backs `--old-storage-schema` / `--new-storage-schema` on `attest` and `verify-attestation`, since a storage-schema manifest is itself just a JSON/TOML spec file read from a path.
@@ -1536,7 +1491,7 @@ to arbitrary depth (a native stack overflow that aborts the process). A gate tha
 be crashed on demand is a gate that can be bypassed.
 
 A single resource policy is threaded through every decode and every recursive type
-walk. Four limits, each independently configurable:
+walk, with four limits:
 
 | Limit            | Default           | Bounds                                                                                                                                                             |
 | :--------------- | :---------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1552,26 +1507,23 @@ cap trips.
 
 ### Configuring limits
 
-Set a `[limits]` table in `.safeguard.toml` (the same file used for suppressions).
-Every field is optional; an omitted field keeps the default:
-
-```toml
-[limits]
-max_xdr_depth  = 128
-max_xdr_len    = 67108864   # 64 MiB
-max_entries    = 200000
-max_walk_depth = 256
-```
-
-Or override any single limit for one run with a flag. Precedence is **flags > file >
-defaults**:
+Only `max_walk_depth` can actually be changed today, and only on `lint`:
 
 ```bash
-soroban-upgrade-safeguard old.wasm new.wasm --max-xdr-depth 128 --max-walk-depth 256
+soroban-upgrade-safeguard lint contract.wasm --max-walk-depth 256
 ```
 
+A `[limits]` table in `.safeguard.toml` can declare all four limit names, using the
+same schema as a batch manifest's `[defaults.limits]`/pair `[limits]` (see
+[Batch Manifests](batch_manifests.md#schema)). It is resolved and reported only: the
+comparison command above does not thread it into live WASM parsing. There is
+currently no `--max-xdr-depth`, `--max-xdr-len`, or `--max-entries` flag on any
+subcommand, so the table above documents the compiled-in defaults, which is what
+every run actually uses for those three limits.
+
 The defaults accept every fixture and a representative corpus of real mainnet specs.
-Raise a limit only if a legitimate, unusually large contract is rejected.
+Raise `max_walk_depth` via `lint` only if a legitimate, unusually large contract is
+rejected by it.
 
 ### Named policy profiles
 

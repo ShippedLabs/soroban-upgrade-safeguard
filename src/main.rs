@@ -1138,6 +1138,7 @@ struct LintArgs {
     #[arg(long, value_name = "RPC_URL", requires = "contract_id")]
     rpc_url: Option<String>,
 
+    /// RPC headers as NAME=ENV_VAR. The secret is read only from the environment.
     #[arg(long = "rpc-header", value_name = "NAME=ENV_VAR")]
     rpc_headers: Vec<String>,
 
@@ -1178,6 +1179,7 @@ struct LintArgs {
     #[arg(long, value_name = "PATH")]
     output: Option<PathBuf>,
 
+    /// Do not color output.
     #[arg(long)]
     no_color: bool,
 }
@@ -1316,6 +1318,7 @@ struct ExtractArgs {
     #[arg(long, value_name = "RPC_URL", requires = "contract_id")]
     rpc_url: Option<String>,
 
+    /// RPC headers as NAME=ENV_VAR. The secret is read only from the environment.
     #[arg(long = "rpc-header", value_name = "NAME=ENV_VAR")]
     rpc_headers: Vec<String>,
 
@@ -1476,6 +1479,7 @@ struct InitArgs {
     #[arg(long, value_name = "RPC_URL", requires = "contract_id")]
     rpc_url: Option<String>,
 
+    /// RPC headers as NAME=ENV_VAR. The secret is read only from the environment.
     #[arg(long = "rpc-header", value_name = "NAME=ENV_VAR")]
     rpc_headers: Vec<String>,
 
