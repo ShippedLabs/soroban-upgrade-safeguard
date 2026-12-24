@@ -3146,6 +3146,15 @@ mod attestation_format_tests {
 fn run_stream(args: &StreamArgs) -> Result<()> {
     use soroban_upgrade_safeguard::jsonl::{self, OutputOrder, StreamConfig};
 
+    if args.concurrency == 0 {
+        Args::command()
+            .error(
+                clap::error::ErrorKind::InvalidValue,
+                "--concurrency must be at least 1",
+            )
+            .exit();
+    }
+
     let (suppressions, config_source) = load_suppressions(
         args.no_config,
         args.config.as_deref(),
@@ -3162,7 +3171,7 @@ fn run_stream(args: &StreamArgs) -> Result<()> {
     };
 
     let config = StreamConfig {
-        concurrency: args.concurrency.max(1),
+        concurrency: args.concurrency,
         output_order,
         strict: args.strict,
         suppressions,
@@ -6212,6 +6221,16 @@ fn watch_shutdown_requested() -> bool {
     false
 }
 
+/// Only create, modify and rename events are changes. Access events fire when
+/// the comparison itself reads the inputs and must not trigger another run.
+#[cfg(feature = "watch")]
+fn watch_event_is_change(event: &notify::Event) -> bool {
+    matches!(
+        event.kind,
+        notify::EventKind::Create(_) | notify::EventKind::Modify(_)
+    )
+}
+
 /// Watch mode: monitor input files and re-run on changes.
 #[cfg(feature = "watch")]
 fn run_watch_mode(
@@ -6258,7 +6277,10 @@ fn run_watch_mode(
             }
 
             match rx.recv_timeout(Duration::from_millis(debounce_ms)) {
-                Ok(_event) => {
+                Ok(event) => {
+                    if !watch_event_is_change(&event) {
+                        continue;
+                    }
                     // Brief debounce window: wait for more events
                     loop {
                         match rx.recv_timeout(Duration::from_millis(50)) {
