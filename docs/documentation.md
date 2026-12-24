@@ -302,7 +302,7 @@ Both formats are generated from the same source of truth the analysis uses
 tool actually emits. The same data is maintained as a static reference in
 [finding-categories.md](finding-categories.md).
 
-Common flags: `--format <text|json|markdown|html|github-actions|junit>`, `--explain`, `--strict`, `--expect-bump <patch|minor|major>`, `--config <PATH>`, the resource-limit overrides `--max-xdr-depth`, `--max-xdr-len`, `--max-entries`, and `--max-walk-depth` (see [Resource Limits](#resource-limits-and-hardening-against-malicious-input)), the `https://` input overrides `--remote-max-bytes`, `--remote-timeout-secs`, `--remote-max-redirects`, `--remote-cache-dir`, `--no-remote-cache`, and `--clear-remote-cache` (see [Remote HTTPS inputs](#remote-https-inputs)), and `--no-symlinks` for local paths (see [Local file inputs](#local-file-inputs)).
+Common flags: `--format <text|json|markdown|github-actions>`, `--explain`, `--strict`, `--config <PATH>`, the `https://` input overrides `--remote-max-bytes`, `--remote-timeout-secs`, `--remote-max-redirects`, `--remote-cache-dir`, `--no-remote-cache`, and `--clear-remote-cache` (see [Remote HTTPS inputs](#remote-https-inputs)), and `--no-symlinks` for local paths (see [Local file inputs](#local-file-inputs)).
 
 ### Report output destinations
 
@@ -508,54 +508,9 @@ deliberately analyzes the exported interface only; it does not compare environme
 metadata, host imports, runtime surface, storage schemas, or empirical storage
 observations. Use a two-build comparison when those dimensions are required.
 
-### Spec JSON input mode
-
-Instead of a WASM binary, either side of a comparison can be supplied as a **contract spec JSON file** using `--old-spec` or `--new-spec`:
-
-```bash
-# Check a candidate WASM against a published spec (old side is spec JSON)
-soroban-upgrade-safeguard --old-spec published-spec.json candidate.wasm
-
-# Spec vs spec (both sides are spec JSON files)
-soroban-upgrade-safeguard --old-spec v1-spec.json --new-spec v2-spec.json
-
-# Spec as the new side only
-soroban-upgrade-safeguard deployed.wasm --new-spec candidate-spec.json
-```
-
-#### Spec JSON file format
-
-The file must be a JSON object with a single `entries` array. Each element is a **base64-encoded `SCSpecEntry` XDR value** — the same encoding used in Stellar RPC responses:
-
-```json
-{
-  "entries": ["AAAAAQAAAA...", "AAAAAQAAAB..."]
-}
-```
-
-To produce this file from a WASM binary with the Stellar CLI:
-
-```bash
-stellar contract inspect --wasm contract.wasm --output xdr-base64-array \
-  | python3 -c "import sys, json; print(json.dumps({'entries': json.load(sys.stdin)}))" \
-  > contract-spec.json
-```
-
-#### Skipped comparisons in spec-only mode
-
-A spec JSON file contains only the `contractspecv0` interface entries. Comparisons that require data from the full WASM binary are skipped when one or both sides is a spec file, and the report records exactly what was skipped:
-
-| Comparison                                 | WASM vs WASM | Spec vs WASM / WASM vs Spec | Spec vs Spec |
-| :----------------------------------------- | :----------: | :-------------------------: | :----------: |
-| Exported interface (functions, types)      |      ✅      |             ✅              |      ✅      |
-| Environment metadata (`contractenvmetav0`) |      ✅      |         ⚠️ skipped          |  ⚠️ skipped  |
-| Build metadata (`contractmetav0`)          |      ✅      |         ⚠️ skipped          |  ⚠️ skipped  |
-| Export section (binary vs spec agreement)  |      ✅      |         ⚠️ skipped          |  ⚠️ skipped  |
-| Import section (host-function diff)        |      ✅      |         ⚠️ skipped          |  ⚠️ skipped  |
-
-Skipped comparisons are reported as "not available" in the analysis scope rather than silently ignored, so the verdict is never read as broader than what actually ran. The exported interface comparison — the primary safety gate — always runs regardless of input mode.
-
-`--old-spec` cannot be combined with `--contract-id` (RPC already fetches the full WASM).
+To compare against a saved interface without a second WASM file, use `lockfile`
+and `--interface-lockfile` above rather than a hand-built spec file: it is the
+supported way to pin and check an exported interface.
 
 ### Remote HTTPS inputs
 
@@ -1103,11 +1058,9 @@ If two sections define the same type name differently, the analysis model contai
 
 The tool compares every pair of definitions that share a name and kind using their serialized XDR bytes:
 
-- **Conflicting duplicates** (same name, different bytes) produce a **`Spec Entry Conflict`** finding at `Critical` severity. The run is marked `is_safe: false` and exits with code 1. This is true regardless of which side carries the duplicate (old or new) and regardless of whether `--compat-duplicates` is set.
+- **Conflicting duplicates** (same name, different bytes) produce a **`Spec Entry Conflict`** finding at `Critical` severity. The run is marked `is_safe: false` and exits with code 1. This is true regardless of which side carries the duplicate (old or new).
 
-- **Identical duplicates** (same name, byte-identical bytes) produce a **`Spec Entry Duplicate`** finding. The severity depends on the mode:
-  - **Default mode**: `Warning`. The WASM is non-canonical and the condition is suspicious.
-  - **Compat mode** (`--compat-duplicates`): `Info`. Legitimate toolchains that historically emit split sections with identical entries can set this flag to suppress the warning without hiding genuine conflicts.
+- **Identical duplicates** (same name, byte-identical bytes) produce a **`Spec Entry Duplicate`** finding at `Warning` severity. The WASM is non-canonical and the condition is suspicious, even though the duplicate entries agree.
 
 The first encountered definition is always the one used for comparison. The policy is deterministic and independent of `HashMap` iteration order.
 
@@ -1127,16 +1080,6 @@ The `scope` object in JSON output always reflects the duplicate status:
 ```
 
 `old_spec_section_count` and `new_spec_section_count` give the raw number of `contractspecv0` sections found in each binary. `old_duplicate_names` and `new_duplicate_names` list every entry name that appeared more than once (across all kinds), sorted for stable output. These fields are always present; the name lists are omitted from JSON when empty.
-
-### Compat mode
-
-Some older SDK versions emit two `contractspecv0` sections with identical entries. To handle those WASMs without failing, pass `--compat-duplicates`:
-
-```bash
-soroban-upgrade-safeguard old.wasm new.wasm --compat-duplicates
-```
-
-In compat mode, identical duplicates become informational and no longer cause a `Warning`. Conflicting duplicates remain `Critical` regardless — a difference in definitions cannot be safely ignored in any mode.
 
 ### Coverage
 
@@ -1552,7 +1495,7 @@ limit, else `1` if any pair had breaking changes, else `0`.
 The tool is designed to drop into a continuous integration pipeline.
 
 - Exit code `0`: no critical findings. The upgrade is considered safe to deploy.
-- Exit code `1`: at least one critical finding, a failed `--expect-bump` gate, or a fatal error such as a missing or malformed WASM file.
+- Exit code `1`: at least one critical finding, or a fatal error such as a missing or malformed WASM file.
 - Exit code `2`: a resource limit was exceeded on untrusted input (see [Resource Limits](#resource-limits-and-hardening-against-malicious-input)). Raise the relevant limit to proceed.
 
 Because the process exits non-zero on critical findings, you can gate a deployment job on it directly:

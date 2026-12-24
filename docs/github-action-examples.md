@@ -159,7 +159,6 @@ jobs:
             ./wasm/candidate.wasm \
             --format json \
             --explain \
-            --expect-bump minor \
             > safeguard-report.json
 
       - name: Upload report artifact
@@ -169,6 +168,14 @@ jobs:
           name: safeguard-report-${{ github.ref_name }}
           path: safeguard-report.json
           retention-days: 90
+
+      - name: Require at least a minor version bump
+        run: |
+          bump="$(jq -r '.recommended_bump' safeguard-report.json)"
+          case "$bump" in
+            minor|major) ;;
+            *) echo "::error::Detected changes only warrant a $bump bump; this release requires at least minor." && exit 1 ;;
+          esac
 ```
 
 **What it does:**
@@ -176,9 +183,10 @@ jobs:
   format control.
 - `--format json` produces a machine-readable report suitable for archiving
   alongside the release or ingesting into a dashboard.
-- `--expect-bump minor` fails the job if the detected changes do not
-  warrant at least a minor version bump. Adjust to `patch` or `major` as
-  needed.
+- The report's `recommended_bump` field ("patch", "minor", or "major")
+  is the signal to gate a release on; the final step fails the job if it
+  comes back lower than "minor". Adjust the `case` arms to require
+  `major` only, or drop the step entirely to just archive the report.
 - `if: always()` on the artifact upload ensures the report is saved even
   when the safety check fails, so you can diagnose the issue without
   re-running.
@@ -420,7 +428,6 @@ Pass any of these via the `args` input (or directly on the CLI):
 | Fail on warnings too | `--strict` |
 | Show remediation guidance | `--explain` |
 | Use a custom suppression config | `--config .safeguard.toml` |
-| Enforce a minimum semver bump | `--expect-bump minor` |
 | Strict + explain + config | `--strict --explain --config .safeguard.toml` |
 | Storage schema analysis | `--old-storage-schema schemas/v1.toml --new-storage-schema schemas/v2.toml` |
 
