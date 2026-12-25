@@ -159,6 +159,11 @@ pub struct RenderableReport {
     pub suppressed_count: usize,
     pub total_findings: usize,
     pub recommended_bump: String,
+    /// Human-readable explanation of the change kind that determined
+    /// `recommended_bump`, distinguishing additive, migration-required,
+    /// breaking, suppressed, and doc/metadata-only changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recommended_bump_reason: Option<String>,
     /// Interface hash of the old build, when the pipeline supplied specs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub old_interface_hash: Option<String>,

@@ -1992,39 +1992,148 @@ impl SafetyReport {
         }
     }
 
-    pub fn recommended_bump(&self) -> &'static str {
-        if self.critical_count > 0 || !self.call_abi.compatible() {
-            "major"
-        } else if self.warning_count > 0 {
-            "minor"
-        } else if self.info_count > 0 {
-            if self.has_non_documentation_info_findings() {
-                "minor"
-            } else {
-                "patch"
-            }
-        } else {
-            "patch"
-        }
-    }
-
-    fn has_non_documentation_info_findings(&self) -> bool {
+    /// Compute the recommended SemVer bump together with a human-readable
+    /// explanation of the change kind that drove it.
+    ///
+    /// **Suppression & migration semantics:**
+    /// Suppressed findings and findings covered by a verified migration are
+    /// excluded from the bump derivation so `recommended_bump` agrees with
+    /// `is_safe`. When all findings are suppressed (or only documentation /
+    /// environment metadata changed), the bump falls back to `"patch"`.
+    ///
+    /// **Change-based mapping (strict mode does NOT escalate warnings to major):**
+    /// - Active breaking change or unsuppressed directional ABI break -> `"major"`
+    /// - Active state/storage migration-requiring change -> `"major"` (distinct reason)
+    /// - Active warning or additive interface change (e.g. `Function Added`) -> `"minor"`
+    /// - Documentation/environment-only, all-suppressed, or no changes -> `"patch"`
+    pub fn recommended_bump_with_reason(&self) -> (&'static str, String) {
         const DOC_CATEGORIES: &[&str] = &[
             "Function Documentation Changed",
             "Struct Documentation Changed",
             "Enum Documentation Changed",
         ];
+        const ADDITIVE_CATEGORIES: &[&str] = &[
+            "Function Added",
+            "Struct Added",
+            "Enum Added",
+            "Union Added",
+            "Enum Case Added",
+            "Union Case Added",
+            "Error Enum Added",
+            "Event Enum Case Added",
+        ];
+        const MIGRATION_CATEGORIES: &[&str] = &[
+            "Struct Field Added",
+            "Struct Field Inserted",
+            "Struct Field Reordered",
+            "Struct Field Type Changed",
+            "Struct Field Removed",
+        ];
+
+        let active_critical_fallback = self
+            .critical_count
+            .saturating_sub(self.suppressed_critical_count);
+        let active_warning_fallback = self
+            .warning_count
+            .saturating_sub(self.suppressed_warning_count);
+        let active_info_fallback = self.info_count.saturating_sub(self.suppressed_info_count);
+
+        let mut has_active_breaking = false;
+        let mut has_active_migration = false;
+        let mut has_active_warning = false;
+        let mut has_active_additive = false;
+        let mut has_active_non_doc_info = false;
+        let mut has_active_call_abi = false;
+        let mut active_doc_or_env_only = false;
+        let mut saw_any_reported = false;
 
         for findings in self.findings_by_category.values() {
             for reported in findings {
-                if reported.finding.severity == Severity::Info
-                    && !DOC_CATEGORIES.contains(&reported.finding.category.as_str())
+                saw_any_reported = true;
+                if reported.suppressed || reported.migrated_by.is_some() {
+                    continue;
+                }
+                let cat = reported.finding.category.as_str();
+                if cat == "Environment" || DOC_CATEGORIES.contains(&cat) {
+                    active_doc_or_env_only = true;
+                    continue;
+                }
+                if reported
+                    .axes
+                    .contains(&crate::diff::CompatibilityAxis::CallAbi)
                 {
-                    return true;
+                    has_active_call_abi = true;
+                }
+                match reported.finding.severity {
+                    Severity::Critical => {
+                        if MIGRATION_CATEGORIES.contains(&cat) {
+                            has_active_migration = true;
+                        } else {
+                            has_active_breaking = true;
+                        }
+                    }
+                    Severity::Warning => {
+                        has_active_warning = true;
+                    }
+                    Severity::Info => {
+                        if ADDITIVE_CATEGORIES.contains(&cat) {
+                            has_active_additive = true;
+                        } else {
+                            has_active_non_doc_info = true;
+                        }
+                    }
                 }
             }
         }
-        false
+
+        let call_abi_break = !self.call_abi.compatible() && (!saw_any_reported || has_active_call_abi);
+
+        if has_active_breaking || call_abi_break || (!saw_any_reported && active_critical_fallback > 0) {
+            let reason = if call_abi_break && !has_active_breaking {
+                "breaking directional Call ABI incompatibility".to_string()
+            } else {
+                "unsuppressed breaking change".to_string()
+            };
+            ("major", reason)
+        } else if has_active_migration {
+            (
+                "major",
+                "unsuppressed storage/state migration required".to_string(),
+            )
+        } else if has_active_warning || (!saw_any_reported && active_warning_fallback > 0) {
+            (
+                "minor",
+                "unsuppressed warning-level compatible change (strict mode does not escalate to major)".to_string(),
+            )
+        } else if has_active_additive {
+            (
+                "minor",
+                "additive backwards-compatible interface change".to_string(),
+            )
+        } else if has_active_non_doc_info
+            || (!saw_any_reported && active_info_fallback > 0)
+        {
+            (
+                "minor",
+                "unsuppressed non-documentation informational change".to_string(),
+            )
+        } else if self.suppressed_count > 0 || self.migrated_count > 0 {
+            (
+                "patch",
+                "all findings are suppressed or covered by verified migrations".to_string(),
+            )
+        } else if active_doc_or_env_only {
+            (
+                "patch",
+                "documentation or environment metadata change only".to_string(),
+            )
+        } else {
+            ("patch", "no compatibility-affecting changes".to_string())
+        }
+    }
+
+    pub fn recommended_bump(&self) -> &'static str {
+        self.recommended_bump_with_reason().0
     }
 
     pub fn to_renderable(&self) -> RenderableReport {
@@ -2095,6 +2204,7 @@ impl SafetyReport {
             suppressed_count: self.suppressed_count,
             total_findings: self.total_findings,
             recommended_bump: self.recommended_bump().to_string(),
+            recommended_bump_reason: Some(self.recommended_bump_with_reason().1),
             old_interface_hash: self.old_interface_hash.map(|h| h.to_hex()),
             new_interface_hash: self.new_interface_hash.map(|h| h.to_hex()),
             scope: self.scope.clone(),
@@ -2320,6 +2430,68 @@ mod tests {
 
         report.critical_count = 1;
         assert_eq!(report.recommended_bump(), "major");
+
+        // All critical findings suppressed -> consistent with is_safe: true -> patch.
+        report.findings_by_category.clear();
+        let mut suppressed_crit = make_finding(Severity::Critical, "Function Removed");
+        suppressed_crit.suppressed = true;
+        report.findings_by_category.insert(
+            "Function Removed".to_string(),
+            vec![suppressed_crit.clone()],
+        );
+        report.critical_count = 1;
+        report.suppressed_critical_count = 1;
+        report.suppressed_count = 1;
+        report.is_safe = true;
+        let (bump, reason) = report.recommended_bump_with_reason();
+        assert_eq!(bump, "patch");
+        assert!(reason.contains("suppressed"));
+
+        // Partially suppressed: suppressed critical + active warning -> minor.
+        report.findings_by_category.insert(
+            "Parameter Renamed".to_string(),
+            vec![make_finding(Severity::Warning, "Parameter Renamed")],
+        );
+        report.warning_count = 1;
+        report.strict = true;
+        assert_eq!(report.recommended_bump(), "minor");
+
+        // Additive-only vs migration-requiring are distinguishable via reason.
+        report.strict = false;
+        report.suppressed_count = 0;
+        report.suppressed_critical_count = 0;
+        report.critical_count = 0;
+        report.warning_count = 0;
+        report.info_count = 1;
+        report.findings_by_category.clear();
+        report.findings_by_category.insert(
+            "Function Added".to_string(),
+            vec![make_finding(Severity::Info, "Function Added")],
+        );
+        let (add_bump, add_reason) = report.recommended_bump_with_reason();
+        assert_eq!(add_bump, "minor");
+        assert!(add_reason.contains("additive"));
+
+        report.critical_count = 1;
+        report.info_count = 0;
+        report.findings_by_category.clear();
+        report.findings_by_category.insert(
+            "Struct Field Added".to_string(),
+            vec![make_finding(Severity::Critical, "Struct Field Added")],
+        );
+        let (mig_bump, mig_reason) = report.recommended_bump_with_reason();
+        assert_eq!(mig_bump, "major");
+        assert!(mig_reason.contains("migration"));
+
+        // Environment-only change still yields patch.
+        report.critical_count = 0;
+        report.info_count = 1;
+        report.findings_by_category.clear();
+        report.findings_by_category.insert(
+            "Environment".to_string(),
+            vec![make_finding(Severity::Info, "Environment")],
+        );
+        assert_eq!(report.recommended_bump(), "patch");
     }
 
     fn sample_manifest() -> BuildManifest {
