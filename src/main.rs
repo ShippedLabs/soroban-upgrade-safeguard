@@ -3840,7 +3840,7 @@ fn main() -> Result<()> {
         let mut outputs = args.output.clone();
         for output in &mut outputs {
             if output.inherit_format {
-                output.format = stdout_format;
+                output.format = resolved_output_format(output, args.format);
             }
         }
         if args.format.is_some() && !has_stdout && !has_inherited_file {
