@@ -1774,21 +1774,16 @@ them all in one run:
 soroban-upgrade-safeguard --old-dir ./artifacts/v1 --new-dir ./artifacts/v2
 ```
 
-Pairs are formed by file name: every `.wasm` file in the old directory is
-matched with the file of the same name in the new directory, and the file stem
-becomes the contract's name in the report.
-
-Only files directly inside each directory are compared. Subdirectories are not
-scanned, so a nested `sub/z.wasm` is not found and a monorepo layout like that
-ends in `No .wasm files found in batch directories.` For nested layouts, list
-the pairs explicitly with `--manifest` (see
-[Comparing many contracts at once](#comparing-many-contracts-at-once)).
+Pairs are formed by relative path: every `.wasm` file found recursively in the
+old directory is matched with the file at the same relative path in the new
+directory. The relative path without its `.wasm` extension becomes the
+contract's name in the report, so `sub/z.wasm` is named `sub/z`. Directory
+symlinks are not followed.
 
 ```text
-artifacts/
-├── v1/                 ├── v2/
-│   ├── token.wasm      │   ├── token.wasm     → pair "token"
-│   └── vault.wasm      │   └── vault.wasm     → pair "vault"
+artifacts/v1/                 artifacts/v2/
+├── token.wasm                ├── token.wasm        → pair "token"
+└── sub/z.wasm                └── sub/z.wasm        → pair "sub/z"
 ```
 
 An old artifact with no file of that name in the new directory is not skipped:
