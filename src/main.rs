@@ -470,6 +470,26 @@ impl std::str::FromStr for OutputSpec {
     }
 }
 
+fn output_format_for_path(path: &Path) -> Option<OutputFormat> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "json" => Some(OutputFormat::Json),
+        "md" => Some(OutputFormat::Markdown),
+        _ => None,
+    }
+}
+
+fn resolved_output_format(
+    output: &OutputSpec,
+    explicit_format: Option<OutputFormat>,
+) -> OutputFormat {
+    if !output.inherit_format {
+        return output.format;
+    }
+    explicit_format
+        .or_else(|| output.path.as_deref().and_then(output_format_for_path))
+        .unwrap_or(OutputFormat::Text)
+}
+
 /// Reject two output specifications that resolve to the same file. Both would
 /// be written in turn and the last one silently replaces the earlier content,
 /// so a CI job asking for a JSON and a Markdown report at one path would keep
@@ -1048,7 +1068,6 @@ fn metadata_cache_config(
 #[derive(Subcommand, Debug)]
 enum Command {
     /// Generate a shell completion script on stdout
-    #[command(hide = true)]
     Completions {
         /// Shell to generate completions for
         #[arg(value_enum)]
@@ -3821,7 +3840,7 @@ fn main() -> Result<()> {
         let mut outputs = args.output.clone();
         for output in &mut outputs {
             if output.inherit_format {
-                output.format = stdout_format;
+                output.format = resolved_output_format(output, args.format);
             }
         }
         if args.format.is_some() && !has_stdout && !has_inherited_file {
@@ -8521,6 +8540,30 @@ mod tests {
         let spec: OutputSpec = "markdown:docs/report.md".parse().unwrap();
         assert_eq!(spec.format, OutputFormat::Markdown);
         assert_eq!(spec.path.unwrap(), PathBuf::from("docs/report.md"));
+    }
+
+    #[test]
+    fn bare_output_paths_infer_supported_formats_unless_explicitly_overridden() {
+        for (path, expected) in [
+            ("report.json", OutputFormat::Json),
+            ("report.md", OutputFormat::Markdown),
+            ("report.txt", OutputFormat::Text),
+        ] {
+            let spec: OutputSpec = path.parse().unwrap();
+            assert_eq!(resolved_output_format(&spec, None), expected);
+        }
+
+        let json_path: OutputSpec = "report.json".parse().unwrap();
+        assert_eq!(
+            resolved_output_format(&json_path, Some(OutputFormat::Markdown)),
+            OutputFormat::Markdown
+        );
+
+        let prefixed: OutputSpec = "json:report.md".parse().unwrap();
+        assert_eq!(
+            resolved_output_format(&prefixed, Some(OutputFormat::Markdown)),
+            OutputFormat::Json
+        );
     }
 
     #[test]
