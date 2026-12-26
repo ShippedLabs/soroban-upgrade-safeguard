@@ -1485,8 +1485,8 @@ repeated to write several destinations in a single run:
 
 - **`FORMAT:PATH`** (e.g. `json:report.json`) writes that format to that
   file, regardless of `--format`.
-- **A bare path** (e.g. `report.md`) writes to that file using the format
-  selected by `--format`, or **text** (the default) if `--format` is omitted.
+- **A bare path** writes using `--format` when provided; otherwise `.json`
+  infers JSON and `.md` infers Markdown. Other extensions default to text.
 
 ```bash
 # Write JSON to a file, Markdown to another, and print text to stdout
@@ -1494,10 +1494,15 @@ soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm \
   --output json:report.json \
   --output markdown:report.md
 
-# A bare path resolves its format from --format: this writes Markdown to report.md
+# Infer JSON and Markdown from the file extensions
+soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm \
+  --output report.json \
+  --output report.md
+
+# An explicit --format overrides the extension for a bare path
 soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm \
   --format markdown \
-  --output report.md
+  --output report.json
 
 # Write to stdout only (default)
 soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm
