@@ -2078,7 +2078,8 @@ The codes in this table apply to the default comparison command and to all subco
 | Code | Meaning |
 |------|---------|
 | `0` | Success. No unsuppressed Critical findings. With `--strict`, also no Warning findings. `--show-config` and `--validate-config` exit `0` after printing or validating configuration without loading any WASM. |
-| `1` | Failure. At least one unsuppressed Critical finding; or, with `--strict`, at least one Warning finding. Also returned for configuration errors (invalid flags, missing inputs, unknown format names), a baseline hash mismatch (via `--expected-wasm-hash`), a symlink input rejected by `--no-symlinks`, or an interface drift detected by `--interface-lockfile`. |
+| `1` | Failure. At least one unsuppressed Critical finding; or, with `--strict`, at least one Warning finding. Also returned for configuration errors, a baseline hash mismatch (via `--expected-wasm-hash`), a symlink input rejected by `--no-symlinks`, or an interface drift detected by `--interface-lockfile`. |
+| `2` | Usage error reported by the argument parser, such as an unknown flag, missing required input, or unsupported format name. |
 
 Watch mode (`--watch`) keeps the process running regardless of comparison verdict — a `1` from a comparison cycle does **not** terminate the watcher.
 
