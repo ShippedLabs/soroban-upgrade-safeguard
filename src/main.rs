@@ -1048,7 +1048,6 @@ fn metadata_cache_config(
 #[derive(Subcommand, Debug)]
 enum Command {
     /// Generate a shell completion script on stdout
-    #[command(hide = true)]
     Completions {
         /// Shell to generate completions for
         #[arg(value_enum)]

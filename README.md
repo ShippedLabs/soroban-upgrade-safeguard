@@ -141,8 +141,9 @@ See the [Installation](#installation) section above for Docker build and usage c
 
 ### Shell completions
 
-The hidden `completions <SHELL>` command writes a completion script to stdout.
-Supported shells are `bash`, `zsh`, `fish`, `elvish`, and `powershell`.
+The `completions <SHELL>` command, listed by `--help`, writes a completion
+script to stdout. `completions --help` lists the supported shells: `bash`,
+`zsh`, `fish`, `elvish`, and `powershell`.
 
 For Bash, save the script and load it from `~/.bashrc`:
 
