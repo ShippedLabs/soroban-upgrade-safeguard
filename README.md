@@ -141,8 +141,9 @@ See the [Installation](#installation) section above for Docker build and usage c
 
 ### Shell completions
 
-The hidden `completions <SHELL>` command writes a completion script to stdout.
-Supported shells are `bash`, `zsh`, `fish`, `elvish`, and `powershell`.
+The `completions <SHELL>` command, listed by `--help`, writes a completion
+script to stdout. `completions --help` lists the supported shells: `bash`,
+`zsh`, `fish`, `elvish`, and `powershell`.
 
 For Bash, save the script and load it from `~/.bashrc`:
 
@@ -1484,8 +1485,8 @@ repeated to write several destinations in a single run:
 
 - **`FORMAT:PATH`** (e.g. `json:report.json`) writes that format to that
   file, regardless of `--format`.
-- **A bare path** (e.g. `report.md`) writes to that file using the format
-  selected by `--format`, or **text** (the default) if `--format` is omitted.
+- **A bare path** writes using `--format` when provided; otherwise `.json`
+  infers JSON and `.md` infers Markdown. Other extensions default to text.
 
 ```bash
 # Write JSON to a file, Markdown to another, and print text to stdout
@@ -1493,10 +1494,15 @@ soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm \
   --output json:report.json \
   --output markdown:report.md
 
-# A bare path resolves its format from --format: this writes Markdown to report.md
+# Infer JSON and Markdown from the file extensions
+soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm \
+  --output report.json \
+  --output report.md
+
+# An explicit --format overrides the extension for a bare path
 soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm \
   --format markdown \
-  --output report.md
+  --output report.json
 
 # Write to stdout only (default)
 soroban-upgrade-safeguard ./wasm/v1.wasm ./wasm/v2.wasm
@@ -1768,21 +1774,16 @@ them all in one run:
 soroban-upgrade-safeguard --old-dir ./artifacts/v1 --new-dir ./artifacts/v2
 ```
 
-Pairs are formed by file name: every `.wasm` file in the old directory is
-matched with the file of the same name in the new directory, and the file stem
-becomes the contract's name in the report.
-
-Only files directly inside each directory are compared. Subdirectories are not
-scanned, so a nested `sub/z.wasm` is not found and a monorepo layout like that
-ends in `No .wasm files found in batch directories.` For nested layouts, list
-the pairs explicitly with `--manifest` (see
-[Comparing many contracts at once](#comparing-many-contracts-at-once)).
+Pairs are formed by relative path: every `.wasm` file found recursively in the
+old directory is matched with the file at the same relative path in the new
+directory. The relative path without its `.wasm` extension becomes the
+contract's name in the report, so `sub/z.wasm` is named `sub/z`. Directory
+symlinks are not followed.
 
 ```text
-artifacts/
-├── v1/                 ├── v2/
-│   ├── token.wasm      │   ├── token.wasm     → pair "token"
-│   └── vault.wasm      │   └── vault.wasm     → pair "vault"
+artifacts/v1/                 artifacts/v2/
+├── token.wasm                ├── token.wasm        → pair "token"
+└── sub/z.wasm                └── sub/z.wasm        → pair "sub/z"
 ```
 
 An old artifact with no file of that name in the new directory is not skipped:
@@ -2077,7 +2078,8 @@ The codes in this table apply to the default comparison command and to all subco
 | Code | Meaning |
 |------|---------|
 | `0` | Success. No unsuppressed Critical findings. With `--strict`, also no Warning findings. `--show-config` and `--validate-config` exit `0` after printing or validating configuration without loading any WASM. |
-| `1` | Failure. At least one unsuppressed Critical finding; or, with `--strict`, at least one Warning finding. Also returned for configuration errors (invalid flags, missing inputs, unknown format names), a baseline hash mismatch (via `--expected-wasm-hash`), a symlink input rejected by `--no-symlinks`, or an interface drift detected by `--interface-lockfile`. |
+| `1` | Failure. At least one unsuppressed Critical finding; or, with `--strict`, at least one Warning finding. Also returned for configuration errors, a baseline hash mismatch (via `--expected-wasm-hash`), a symlink input rejected by `--no-symlinks`, or an interface drift detected by `--interface-lockfile`. |
+| `2` | Usage error reported by the argument parser, such as an unknown flag, missing required input, or unsupported format name. |
 
 Watch mode (`--watch`) keeps the process running regardless of comparison verdict — a `1` from a comparison cycle does **not** terminate the watcher.
 
